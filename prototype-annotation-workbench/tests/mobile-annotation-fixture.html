@@ -18,6 +18,8 @@
     .main-scroller { height: 100%; overflow-y: auto; padding: 16px; }
     .block { min-height: 260px; padding: 16px; border-bottom: 1px solid #dde1eb; }
     .footer { height: 64px; flex: none; display: flex; align-items: center; justify-content: center; border-top: 1px solid #dde1eb; background: #fff; }
+    .test-overlay { position: absolute; inset: auto 0 64px; padding: 16px; background: #fff; border: 1px solid #dde1eb; z-index: 20; }
+    .test-overlay[data-proto-layer="30"] { z-index: 30; }
   </style>
 </head>
 <body>
@@ -25,8 +27,8 @@
     <header id="navbar" class="navbar" data-proto-scroll="none">订单详情</header>
     <section id="orderHeader" class="order-header">订单编号：20260723001</section>
     <nav class="tabs">
-      <button type="button" data-tab="base" aria-selected="true">基础信息</button>
-      <button type="button" data-tab="process" aria-selected="false">办理流程</button>
+      <button type="button" data-tab="base" data-proto-route="page:order:base" aria-selected="true">基础信息</button>
+      <button type="button" data-tab="process" data-proto-route="page:order:process" aria-selected="false">办理流程</button>
     </nav>
     <section id="basePanel" class="tab-panel" data-proto-scope="page:order:base" data-proto-layer="0">
       <div class="main-scroller" data-proto-scroll-container>
@@ -37,9 +39,17 @@
     </section>
     <section id="processPanel" class="tab-panel" data-proto-scope="page:order:process" data-proto-layer="0" hidden>
       <div class="main-scroller" data-proto-scroll-container>
-        <div id="processTop" class="block">办理流程顶部</div>
+        <div id="processTop" class="block">办理流程顶部 <button type="button" data-proto-route="sheet:actions">办理选项</button></div>
         <div id="processBottom" class="block">办理流程底部</div>
       </div>
+      <section class="test-overlay" data-proto-scope="sheet:actions" data-proto-layer="20" hidden>
+        <button type="button" data-proto-close>关闭办理选项</button>
+        <button type="button" data-proto-route="dialog:confirm">打开确认弹窗</button>
+        <section class="test-overlay" data-proto-scope="dialog:confirm" data-proto-layer="30" hidden>
+          <p id="confirmRule">仅处理已授权的订单</p>
+          <button type="button" data-proto-close>关闭确认弹窗</button>
+        </section>
+      </section>
     </section>
     <footer id="fixedFooter" class="footer" data-proto-scroll="none">固定底部订单操作</footer>
   </main>
@@ -60,7 +70,8 @@
       { "id": "base-top", "scope": "page:order:base", "target": "#baseTop", "x": 0.95, "y": 0.2, "title": "基础信息顶部", "format": "markdown", "content": "仅在基础信息页签显示。" },
       { "id": "base-bottom", "scope": "page:order:base", "target": "#baseBottom", "x": 0.95, "y": 0.8, "title": "基础信息底部", "format": "markdown", "content": "定位只滚动正文容器。" },
       { "id": "process-top", "scope": "page:order:process", "target": "#processTop", "x": 0.95, "y": 0.2, "title": "办理流程顶部", "format": "markdown", "content": "仅在办理流程页签显示。" },
-      { "id": "process-bottom", "scope": "page:order:process", "target": "#processBottom", "x": 0.95, "y": 0.8, "title": "办理流程底部", "format": "markdown", "content": "办理流程页签中的滚动目标。" }
+      { "id": "process-bottom", "scope": "page:order:process", "target": "#processBottom", "x": 0.95, "y": 0.8, "title": "办理流程底部", "format": "markdown", "content": "办理流程页签中的滚动目标。" },
+      { "id": "confirm-permission", "scope": "dialog:confirm", "target": "#confirmRule", "route": ["[data-tab='process']", "[data-proto-route='sheet:actions']", "[data-proto-route='dialog:confirm']"], "x": 0.95, "y": 0.4, "title": "确认前核对订单授权范围", "format": "markdown", "content": "只有当前办理人获得授权的订单才会进入后续处理。" }
     ]
   }
   </script>
@@ -71,6 +82,12 @@
       document.getElementById("processPanel").hidden = isBase;
       document.querySelectorAll("[data-tab]").forEach(item => item.setAttribute("aria-selected", String(item === button)));
       document.dispatchEvent(new Event("prototype-annotation:scopechange"));
+    }));
+    document.querySelectorAll(".tab-panel [data-proto-route]").forEach(button => button.addEventListener("click", () => {
+      setTimeout(() => { document.querySelector(`[data-proto-scope="${button.dataset.protoRoute}"]`).hidden = false; }, 70);
+    }));
+    document.querySelectorAll("[data-proto-close]").forEach(button => button.addEventListener("click", () => {
+      button.closest("[data-proto-scope]").hidden = true;
     }));
   </script>
 </body>

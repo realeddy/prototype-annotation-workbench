@@ -128,12 +128,33 @@ async function verifyDisplayCase(browser, fixture, platform, expectedScope, view
       const expectedViewportMode = viewport.width < 768 ? "mobile" : "desktop";
       assert.equal(result.viewportMode, expectedViewportMode, `移动端视口模式识别错误（${viewport.width}px）`);
       if (expectedViewportMode === "mobile") {
+        assert.equal(await page.locator("#protoMobileReviewRange").isVisible(), false);
         assert.equal(result.launcherClickable, true, "手机视口标注入口不可点击");
         const launcher = page.getByRole("button", { name: "打开原型标注菜单" });
         await launcher.click();
         assert.equal(await launcher.getAttribute("aria-expanded"), "true", "手机视口标注菜单未展开");
         await page.getByRole("switch", { name: "显示页面标注" }).click();
         await page.locator(".protoMobile-marker:visible").first().waitFor();
+      } else {
+        const range = page.locator("#protoMobileReviewRange");
+        const cards = page.locator("#protoMobileNoteList [data-note-id]");
+        assert.equal(await cards.count(), 4);
+        await range.getByRole("button", { name: "全部页面" }).click();
+        assert.equal(await cards.count(), 7);
+        await cards.filter({ hasText: "办理流程底部" }).click();
+        await page.locator("#processBottom.protoMobile-target-highlight").waitFor();
+        await cards.filter({ hasText: "基础信息顶部" }).click();
+        await page.locator("#baseTop.protoMobile-target-highlight").waitFor();
+        await cards.filter({ hasText: "确认前核对订单授权范围" }).click();
+        await page.locator("#confirmRule.protoMobile-target-highlight").waitFor();
+        assert.equal(await cards.count(), 7);
+        await range.getByRole("button", { name: "当前页面" }).click();
+        assert.equal(await cards.count(), 1);
+        await range.getByRole("button", { name: "全部页面" }).click();
+        await cards.filter({ hasText: "基础信息顶部" }).click();
+        await page.locator("#baseTop.protoMobile-target-highlight").waitFor();
+        await range.getByRole("button", { name: "当前页面" }).click();
+        assert.equal(await cards.count(), 4);
       }
     }
     if (platform === "web") {

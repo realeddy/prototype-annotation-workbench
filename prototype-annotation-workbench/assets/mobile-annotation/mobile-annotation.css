@@ -222,8 +222,48 @@ html.protoMobile-ready body {
 .protoMobile-switch[aria-checked="true"] { background: var(--protoMobile-accent); }
 .protoMobile-switch[aria-checked="true"]::after { transform: translateX(16px); }
 
+.protoMobile-notes-panel {
+  display: grid;
+  grid-template-rows: 56px auto auto minmax(0, 1fr);
+}
+
+.protoMobile-review-range {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e9edf5;
+}
+
+.protoMobile-review-range button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--protoMobile-line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--protoMobile-ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.protoMobile-review-range button:hover,
+.protoMobile-review-range button[aria-pressed="true"] {
+  border-color: #9bbcff;
+  background: #e8f1ff;
+  color: #235cb3;
+}
+
+.protoMobile-locate-status {
+  margin: 0;
+  padding: 8px 12px 0;
+  color: var(--protoMobile-muted);
+  font-size: 13px;
+}
+
 .protoMobile-note-list {
-  height: calc(100% - 56px);
+  grid-row: 4;
+  min-height: 0;
   padding: 12px;
   overflow: auto;
 }

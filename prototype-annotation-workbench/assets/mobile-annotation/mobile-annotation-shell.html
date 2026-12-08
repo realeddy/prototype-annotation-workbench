@@ -14,14 +14,19 @@
 
   <main class="protoMobile-device" id="protoMobileDevice" aria-label="移动端原型画板"></main>
 
-  <aside class="protoMobile-review-panel protoMobile-notes-panel" aria-label="当前页面标注">
+  <aside class="protoMobile-review-panel protoMobile-notes-panel" aria-label="原型标注">
     <header class="protoMobile-panel-header">
-      <strong>当前标注</strong>
+      <strong>原型标注</strong>
       <label class="protoMobile-desktop-toggle-label">
         <span>显示标注</span>
         <button class="protoMobile-switch" id="protoMobileDesktopToggle" type="button" role="switch" aria-checked="true" aria-label="隐藏页面标注"></button>
       </label>
     </header>
+    <div class="protoMobile-review-range" id="protoMobileReviewRange" role="group" aria-label="标注范围">
+      <button type="button" data-range="current" aria-pressed="true">当前页面</button>
+      <button type="button" data-range="all" aria-pressed="false">全部页面</button>
+    </div>
+    <p class="protoMobile-locate-status" id="protoMobileLocateStatus" role="status" hidden></p>
     <div class="protoMobile-note-list" id="protoMobileNoteList"></div>
   </aside>
 </div>

@@ -7,6 +7,8 @@
   const docNav = document.getElementById("protoMobileDocNav");
   const docContent = document.getElementById("protoMobileDocContent");
   const noteList = document.getElementById("protoMobileNoteList");
+  const reviewRangeControl = document.getElementById("protoMobileReviewRange");
+  const reviewLocateStatus = document.getElementById("protoMobileLocateStatus");
   const desktopToggle = document.getElementById("protoMobileDesktopToggle");
   const overlayRoot = document.getElementById("prototypeAnnotationRoot");
   const markerLayer = document.getElementById("protoMobileMarkerLayer");
@@ -61,6 +63,8 @@
   let currentScope = "";
   let currentNotes = [];
   let activeNoteId = "";
+  let reviewRange = "current";
+  let reviewLocateVersion = 0;
   let desktopEnabled = true;
   let mobileEnabled = false;
   let layoutFrame = 0;
@@ -69,6 +73,7 @@
   let mermaidCounter = 0;
   let sheetSnap = 1;
   let layerAuditTimer = 0;
+  const mobileViewport = window.matchMedia("(max-width: 767px)");
   const sheetSnaps = [0.44, 0.68, 0.94];
   const rootMaxZIndex = 2147483646;
   const docsWidthStorageKey = `protoMobile:docs-width:${annotationData.prototypeId || "prototype"}`;
@@ -98,7 +103,7 @@
   }
 
   function isMobileViewport() {
-    return window.matchMedia("(max-width: 767px)").matches;
+    return mobileViewport.matches;
   }
 
   function getDesktopDocsWidth() {
@@ -324,14 +329,15 @@
     return { node: appRoot, scope: appRoot.dataset.protoScope || "page:default", layer: 0 };
   }
 
+  function matchesNoteScope(noteScope, scope) {
+    if (noteScope === scope) return true;
+    if (!scope.startsWith("page:")) return false;
+    const parts = scope.split(":");
+    return noteScope === "page:*" || (parts.length >= 3 && noteScope === `page:${parts[1]}:*`);
+  }
+
   function notesForScope(scope) {
-    const acceptedScopes = new Set([scope]);
-    if (scope.startsWith("page:")) {
-      const parts = scope.split(":");
-      if (parts.length >= 3) acceptedScopes.add(`${parts.slice(0, 2).join(":")}:*`);
-      acceptedScopes.add("page:*");
-    }
-    return annotations.filter(note => acceptedScopes.has(note.scope));
+    return annotations.filter(note => matchesNoteScope(note.scope, scope));
   }
 
   function findTarget(note, scopeNode = getScopeContext().node) {
@@ -423,17 +429,19 @@
 
   function renderMarkers() {
     markerLayer.replaceChildren();
-    const shouldHide = isMobileViewport() ? !mobileEnabled : !desktopEnabled;
+    const phone = isMobileViewport();
+    const shouldHide = phone ? !mobileEnabled : !desktopEnabled;
     const docsOpen = mobileDocsLayer.classList.contains("is-open") || docsPanel.classList.contains("is-compact-open");
     markerLayer.classList.toggle("is-hidden", shouldHide || docsOpen);
     currentNotes.forEach((note, index) => {
+      const number = !phone && reviewRange === "all" ? annotations.indexOf(note) + 1 : index + 1;
       const marker = document.createElement("button");
       marker.type = "button";
       marker.className = "protoMobile-marker";
       marker.dataset.noteId = note.id;
-      marker.textContent = String(index + 1);
+      marker.textContent = String(number);
       marker.title = note.title;
-      marker.setAttribute("aria-label", `标注 ${index + 1}：${note.title}`);
+      marker.setAttribute("aria-label", `标注 ${number}：${note.title}`);
       marker.addEventListener("click", event => {
         event.stopPropagation();
         openNote(note);
@@ -473,11 +481,15 @@
 
   function renderNoteList() {
     noteList.replaceChildren();
-    if (!currentNotes.length) {
-      noteList.innerHTML = '<div class="protoMobile-empty">当前页面暂无标注</div>';
+    const list = reviewRange === "all" ? annotations : currentNotes;
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "protoMobile-empty";
+      empty.textContent = reviewRange === "all" ? "暂无标注" : "当前页面暂无标注";
+      noteList.appendChild(empty);
       return;
     }
-    currentNotes.forEach((note, index) => {
+    list.forEach((note, index) => {
       const card = document.createElement("article");
       card.className = "protoMobile-note-card";
       card.dataset.noteId = note.id;
@@ -494,7 +506,7 @@
       const body = document.createElement("div");
       copy.append(heading, body);
       card.append(number, copy);
-      const locate = () => locateTarget(note);
+      const locate = () => locateReviewNote(note);
       card.addEventListener("click", locate);
       card.addEventListener("keydown", event => {
         if (event.key === "Enter" || event.key === " ") {
@@ -574,9 +586,109 @@
     requestAnimationFrame(track);
   }
 
-  function locateTarget(note) {
-    const target = findTarget(note);
-    if (!target) return;
+  function visibleRouteElement(selector, root = appRoot) {
+    try {
+      return Array.from(root.querySelectorAll(selector)).find(node => isTargetRenderable(node, appRoot));
+    } catch {
+      return null;
+    }
+  }
+
+  function inferredReviewRoute(scope, visited = new Set()) {
+    if (visited.has(scope) || scope === "page:*") return [];
+    visited.add(scope);
+    const [type, page, tab] = scope.split(":");
+    const destination = tab === "*" ? `page:${page}` : scope;
+    const selectors = [`[data-proto-route="${CSS.escape(destination)}"]`];
+    if (type === "page" && tab && tab !== "*") {
+      const key = CSS.escape(tab);
+      selectors.push(`[data-tab="${key}"]`, `[data-proto-tab="${key}"]`);
+    } else if (type === "page" && page) {
+      const key = CSS.escape(page);
+      selectors.push(`[data-page="${key}"]`, `[data-page-link="${key}"]`);
+    }
+    const selector = selectors.join(",");
+    const trigger = visibleRouteElement(selector) || appRoot.querySelector(selector);
+    if (!trigger) return [];
+    const owner = trigger.closest("[data-proto-scope]")?.dataset.protoScope;
+    const ownerRoute = owner && owner !== scope ? inferredReviewRoute(owner, visited) : [];
+    return [...ownerRoute, { selector, destination }];
+  }
+
+  async function locateReviewNote(note) {
+    const version = ++reviewLocateVersion;
+    if (reviewLocateStatus) reviewLocateStatus.hidden = true;
+    const readTarget = () => {
+      const context = getScopeContext();
+      if (!matchesNoteScope(note.scope, context.scope)) return null;
+      const target = findTarget(note, context.node);
+      return isTargetRenderable(target, context.node) ? target : null;
+    };
+    const waitFor = async (read, timeout = 900) => {
+      const deadline = performance.now() + timeout;
+      while (version === reviewLocateVersion && !isMobileViewport()) {
+        const value = read();
+        if (value || performance.now() >= deadline) return value;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+      return null;
+    };
+    let target = readTarget();
+    if (!target && reviewRange === "all") {
+      const configured = Array.isArray(note.route) ? note.route : [note.route];
+      const explicit = configured.filter(selector => typeof selector === "string" && selector.trim());
+      const route = explicit.length ? explicit.map(selector => ({ selector })) : inferredReviewRoute(note.scope);
+      let context = getScopeContext();
+      let start = 0;
+      // Continue from an already open parent overlay when it exposes the next route step.
+      for (let depth = 0; depth < 8 && !context.scope.startsWith("page:"); depth += 1) {
+        const nested = route.findIndex(({ selector }) => visibleRouteElement(selector, context.node));
+        if (nested >= 0) {
+          start = nested;
+          break;
+        }
+        const close = visibleRouteElement("[data-proto-close],[aria-label='关闭'],[aria-label='Close']", context.node);
+        if (close) close.click();
+        else if (context.node.matches("dialog[open]")) {
+          if (context.node.requestClose) context.node.requestClose();
+          else context.node.close();
+        }
+        else break;
+        const previous = context;
+        const next = await waitFor(() => {
+          const current = getScopeContext();
+          return current.node !== previous.node ? current : null;
+        });
+        if (!next) break;
+        context = next;
+        target = readTarget();
+        if (target) break;
+      }
+      for (const { selector, destination } of route.slice(start)) {
+        if (target || version !== reviewLocateVersion || isMobileViewport()) break;
+        const trigger = await waitFor(() => visibleRouteElement(selector));
+        if (!trigger || version !== reviewLocateVersion) break;
+        const nextScope = trigger.dataset.protoRoute || destination;
+        if (!nextScope || !visibleRouteElement(`[data-proto-scope="${CSS.escape(nextScope)}"]`, device)) {
+          trigger.click();
+          scheduleContextRefresh(true);
+        }
+      }
+      if (!target) target = await waitFor(readTarget);
+    }
+    if (version !== reviewLocateVersion || isMobileViewport()) return;
+    if (!target) {
+      if (reviewLocateStatus) {
+        reviewLocateStatus.textContent = "未找到该标注的页面入口或可见目标";
+        reviewLocateStatus.hidden = false;
+      }
+      return;
+    }
+    syncContext();
+    locateTarget(note, target);
+  }
+
+  function locateTarget(note, target) {
     setActive(note.id);
     if (note.scroll === false || target.closest('[data-proto-scroll="none"]')) {
       highlightTarget(target);
@@ -693,7 +805,7 @@
       currentNotes = nextNotes;
       if (!currentNotes.some(note => note.id === activeNoteId)) activeNoteId = "";
       closeMobileNote();
-      renderNoteList();
+      if (reviewRange === "current" || !noteList.firstChild) renderNoteList();
       renderMarkers();
     } else {
       setActive(activeNoteId);
@@ -804,6 +916,19 @@
     renderMarkers();
   });
 
+  reviewRangeControl?.addEventListener("click", event => {
+    const button = event.target.closest("button[data-range]");
+    if (!button || button.dataset.range === reviewRange) return;
+    reviewRange = button.dataset.range;
+    reviewLocateVersion += 1;
+    reviewRangeControl.querySelectorAll("button[data-range]").forEach(option => {
+      option.setAttribute("aria-pressed", String(option === button));
+    });
+    if (reviewLocateStatus) reviewLocateStatus.hidden = true;
+    renderNoteList();
+    renderMarkers();
+  });
+
   compactTrigger.addEventListener("click", openCompactDocs);
   compactClose.addEventListener("click", closeCompactDocs);
   compactBackdrop.addEventListener("click", closeCompactDocs);
@@ -889,6 +1014,7 @@
   document.addEventListener("transitionrun", () => scheduleContextRefresh(true), true);
   document.addEventListener("transitionend", () => scheduleContextRefresh(true), true);
   document.addEventListener("transitioncancel", () => scheduleContextRefresh(true), true);
+  mobileViewport.addEventListener("change", renderMarkers);
   window.addEventListener("resize", () => {
     closeCompactDocs();
     closeMobileMenu();
