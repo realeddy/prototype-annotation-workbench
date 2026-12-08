@@ -1,0 +1,89 @@
+{
+  "prototypeId": "sales-dashboard-example",
+  "version": 1,
+  "review": { "designWidth": 1440, "designHeight": 900 },
+  "globalMeta": { "name": "销售数据看板", "version": "V0.1" },
+  "globalSections": [
+    {
+      "id": "overview",
+      "title": "评审范围",
+      "format": "markdown",
+      "content": "销售看板用于查看周期业绩、趋势和区域构成。我的客户按名称、编号和状态查找客户，并在详情抽屉中核对累计成交额及最近跟进记录。金额、目标与客户均为虚构演示数据。"
+    }
+  ],
+  "annotations": [
+    {
+      "id": "sales-period-filter",
+      "scope": "page:dashboard",
+      "target": "#sales-period",
+      "x": 0.08,
+      "y": 0.08,
+      "title": "周期统一切换看板统计范围",
+      "format": "markdown",
+      "content": "近 30 天与近 90 天分别读取对应周期的汇总。切换后，销售指标、趋势和区域分布使用同一个时间范围。"
+    },
+    {
+      "id": "sales-revenue-basis",
+      "scope": "page:dashboard",
+      "target": "#sales-revenue",
+      "x": 0.94,
+      "y": 0.16,
+      "title": "看板销售额按所选周期汇总",
+      "format": "markdown",
+      "content": "看板销售额是所选周期内各区域成交金额的合计。切换统计周期只影响销售看板，客户详情仍显示该客户的累计成交额。"
+    },
+    {
+      "id": "sales-trend-basis",
+      "scope": "page:dashboard",
+      "target": "#sales-trend",
+      "x": 0.96,
+      "y": 0.10,
+      "title": "趋势按时间分段汇总",
+      "format": "markdown",
+      "content": "每个点代表所选周期内一个时间段的成交金额。切换周期后，日期刻度与分段汇总同步更新。"
+    },
+    {
+      "id": "sales-regions-basis",
+      "scope": "page:dashboard",
+      "target": "#sales-regions",
+      "x": 0.94,
+      "y": 0.29,
+      "title": "区域贡献按周期内的销售额比较",
+      "format": "markdown",
+      "content": "区域按所选周期的成交额从高到低排序。横条长度表示该区域成交额占同期总销售额的比例。"
+    },
+    {
+      "id": "customers-query-combine",
+      "scope": "page:customers",
+      "target": "#customer-search",
+      "route": ["#nav-customers"],
+      "x": 0.95,
+      "y": 0.04,
+      "title": "客户搜索与状态筛选取交集",
+      "format": "markdown",
+      "content": "同时填写关键词和选定状态时，客户必须同时符合两个条件才出现在列表中。清空关键词后，已选状态继续生效。"
+    },
+    {
+      "id": "customers-status-filter",
+      "scope": "page:customers",
+      "target": "#customer-status",
+      "route": ["#nav-customers"],
+      "x": 0.96,
+      "y": 0.08,
+      "title": "状态筛选以客户当前跟进阶段为准",
+      "format": "markdown",
+      "content": "条件作用于每位客户在列表中显示的当前阶段。选择全部状态后，列表继续匹配现有的关键词。"
+    },
+    {
+      "id": "customer-detail-cumulative",
+      "scope": "drawer:customer",
+      "target": "#customer-detail-value",
+      "route": ["#nav-customers", "#reset-customers", "#open-customer-1"],
+      "x": 0.94,
+      "y": 0.15,
+      "title": "累计成交额只统计当前客户",
+      "format": "markdown",
+      "content": "累计成交额沿用该客户在列表中的金额。查看另一位客户时，金额和最近跟进记录一起切换，便于核对同一个客户的成交和跟进情况。"
+    }
+  ]
+}

@@ -49,5 +49,7 @@ jobs:
           test -f README.md
           test -f prototype-annotation-workbench/SKILL.md
           test -f prototype-annotation-workbench/tests/web-annotation-fixture.html
-          test -f docs/examples/web-annotation-canvas.json
+          test -f docs/examples/sales-dashboard.html
+          test -f docs/examples/sales-dashboard-annotations.json
+          test -f docs/examples/sales-dashboard-canvas.json
 

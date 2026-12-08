@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>销售数据看板</title>
+  <style>
+    :root{color:#19263a;background:#f5f7fb;font:14px/1.5 "Inter","Microsoft YaHei",system-ui,sans-serif;--blue:#2459d7;--line:#e3e8f1;--muted:#5c6a80;--green:#14765b}
+    *{box-sizing:border-box} body{margin:0} button,input,select{font:inherit} button,select{cursor:pointer} button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2459d7;outline-offset:3px} [hidden]{display:none!important}
+    .shell{height:100vh;display:grid;grid-template-columns:206px minmax(0,1fr);overflow:hidden;background:#f5f7fb}
+    .sidebar{display:flex;flex-direction:column;background:#fff;border-right:1px solid var(--line);padding:24px 14px}
+    .brand{display:flex;align-items:center;gap:11px;margin:0 8px 35px;font-weight:750;font-size:17px;white-space:nowrap}
+    .brand-icon{display:grid;place-items:center;width:32px;height:32px;color:white;background:var(--blue);border-radius:7px;font-size:19px}
+    .menu{display:grid;gap:5px}.menu button{display:flex;align-items:center;gap:10px;border:0;border-radius:6px;padding:10px 12px;background:transparent;color:#495974;text-align:left;white-space:nowrap}.menu button:hover{background:#f2f5fb}.menu button[aria-current="page"]{background:#eaf0ff;color:#204bbc;font-weight:700}.nav-icon{width:18px;text-align:center;font-size:16px}
+    .sidebar-foot{margin-top:auto;padding:14px 8px 0;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+    .workspace{min-width:0;overflow:auto}.topbar{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:62px;padding:10px 28px;background:white;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px}
+    .user{display:flex;align-items:center;gap:8px;white-space:nowrap}.user b,.initials{display:grid;place-items:center;width:30px;height:30px;border-radius:6px;background:#eaf0ff;color:#2459bd;font-size:13px}
+    .screen{max-width:1420px;margin:auto;padding:25px 28px 32px}.heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:21px}.heading h1{font-size:29px;line-height:1.25;margin:0 0 5px;font-weight:750}.heading p,.panel-head p{color:var(--muted);margin:0;font-size:13px}
+    .segments{display:flex;white-space:nowrap;align-self:center;gap:2px;padding:3px;background:#e8edf6;border-radius:7px}.segments button{padding:6px 12px;border:0;border-radius:5px;background:transparent;color:#52617a}.segments button[aria-pressed="true"]{color:#2451bb;background:white;box-shadow:0 1px 2px #1b365429;font-weight:700}
+    .metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:20px}.metric,.analysis-panel,.customer-panel{background:white;border:1px solid var(--line);border-radius:8px}.metric{padding:16px}.metric h2{font-size:13px;color:#52617a;margin:0 0 8px;font-weight:600}.metric strong{font-size:clamp(16px,2rem,27px);font-variant-numeric:tabular-nums;line-height:1.25;white-space:nowrap}.metric p{margin:7px 0 0;color:#64748b;font-size:12px}.metric p b{color:var(--green);margin-right:6px}
+    .analysis{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(250px,1fr);gap:16px}.analysis-panel{padding:17px;min-width:0}.panel-head{display:flex;justify-content:space-between;align-items:start;gap:12px;margin-bottom:14px}.panel-head h2{font-size:16px;margin:0 0 3px}.chart-unit{color:var(--muted);font-size:12px;white-space:nowrap}
+    .chart{display:block;width:100%;height:202px}.axis-labels{display:flex;justify-content:space-between;gap:4px;padding-left:35px;color:var(--muted);font-size:11px}.regions{display:grid;gap:13px;margin:0;padding:0;list-style:none}.region-line{display:flex;justify-content:space-between;gap:8px;font-size:13px}.region-line strong{white-space:nowrap}.region-meter{height:6px;background:#eef2f9;border-radius:4px;margin-top:5px}.region-fill{height:100%;border-radius:4px;background:#3b6cdd}
+    .customer-panel{overflow:hidden}.customer-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line)}.customer-toolbar input,.customer-toolbar select{min-height:36px;max-width:100%;padding:6px 10px;background:#fff;color:#26364e;border:1px solid #d4deeb;border-radius:6px}.customer-toolbar input{width:233px}.customer-toolbar output{margin-left:auto;color:var(--muted);font-size:13px}.filter-reset{padding:6px 8px;border:0;background:transparent;color:#2455c4}.filter-reset:hover{text-decoration:underline}
+    .table-scroll{overflow:auto}table{width:100%;min-width:680px;border-collapse:collapse;text-align:left}thead{background:#f7f9fd;color:#53627a;font-size:12px}th,td{padding:11px 14px;white-space:nowrap}tbody tr+tr{border-top:1px solid #edf0f6}tbody tr:hover{background:#f9fbff}.customer-name{display:flex;gap:9px;align-items:center;font-weight:700}.initials{flex:0 0 auto}.status{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:650;color:#3c5fa7}.status::before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%}.status[data-status="已成交"]{color:var(--green)}.status[data-status="待跟进"]{color:#916215}.detail-button{border:0;background:transparent;color:#2455c4;font-weight:650;padding:5px}.detail-button:hover{text-decoration:underline}.empty{color:var(--muted);text-align:center;padding:36px}
+    .shade{position:absolute;inset:0;z-index:10;background:#1729445c}.drawer{position:absolute;inset:0 0 0 auto;z-index:11;width:min(430px,100%);background:white;box-shadow:-8px 0 28px #13274326;overflow:auto}.drawer-head{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:17px 20px;background:white;border-bottom:1px solid var(--line);z-index:1}.drawer-head h2{font-size:16px;margin:0}.drawer-head button{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:6px;background:white;color:#35445b;font-size:20px}.drawer-body{padding:22px 20px}.drawer-body h3{margin:0 0 4px;font-size:22px}.drawer-body h4{margin:23px 0 9px;font-size:14px}.drawer-stage{margin-top:4px}.drawer-body dl{display:grid;grid-template-columns:auto 1fr;gap:9px 20px;margin:0;color:#43546d}.drawer-body dd{margin:0;text-align:right;color:#19263a}.drawer-amount{padding:14px;margin:19px 0;background:#eef4ff;border-radius:6px}.drawer-amount span{display:block;color:#405a86;font-size:12px}.drawer-amount strong{font-size:23px;color:#143d98}.activity{margin:0;color:#4c5a70}
+    #sales-workspace{position:relative}
+    @media(max-width:1050px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:780px){.shell{grid-template-columns:142px minmax(0,1fr)}.sidebar{padding:16px 8px}.brand{font-size:14px;margin:0 4px 24px}.brand-icon{width:26px;height:26px}.topbar,.screen{padding-left:16px;padding-right:16px}.analysis{grid-template-columns:1fr}}
+    @media(max-width:540px){.shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.sidebar{display:flex;flex-direction:row;justify-content:space-between;align-items:center;gap:8px;border-right:0;border-bottom:1px solid var(--line);padding:8px}.brand{margin:0;gap:5px}.menu{display:flex;gap:2px}.menu button{gap:0;padding:7px}.nav-icon,.sidebar-foot{display:none}.topbar{min-height:42px}.user b{display:none}.screen{padding:16px 10px}.heading{align-items:start;flex-wrap:wrap;margin-bottom:13px}.heading h1{font-size:23px}.metrics{gap:7px}.metric{padding:9px}.metric strong{font-size:19px}.customer-toolbar output{margin-left:0}}
+  </style>
+</head>
+<body>
+  <div class="shell" id="sales-workspace" data-proto-app data-proto-platform="web">
+    <aside class="sidebar" id="sales-sidebar">
+      <div class="brand"><span class="brand-icon" aria-hidden="true">↗</span>销售工作台</div>
+      <nav class="menu" aria-label="销售导航">
+        <button type="button" id="nav-dashboard" data-proto-route="page:dashboard" aria-current="page"><span class="nav-icon" aria-hidden="true">▥</span>销售看板</button>
+        <button type="button" id="nav-customers" data-proto-route="page:customers"><span class="nav-icon" aria-hidden="true">◫</span>我的客户</button>
+      </nav>
+      <div class="sidebar-foot">演示数据</div>
+    </aside>
+    <main class="workspace" data-proto-scroll-container>
+      <header class="topbar"><span id="breadcrumb">销售工作台 / 销售看板</span><span class="user"><b aria-hidden="true">销</b>销售运营</span></header>
+      <section class="screen" id="sales-dashboard" data-proto-scope="page:dashboard" data-proto-layer="0">
+        <div class="heading"><div><h1>销售数据看板</h1><p id="sales-dates"></p></div>
+          <div class="segments" id="sales-period" role="group" aria-label="统计周期"><button type="button" data-days="30" aria-pressed="true">近 30 天</button><button type="button" data-days="90" aria-pressed="false">近 90 天</button></div>
+        </div>
+        <div class="metrics">
+          <article class="metric" id="sales-revenue"><h2>销售额</h2><strong data-metric="revenue"></strong><p><b data-growth="revenue"></b>较上期</p></article>
+          <article class="metric"><h2>成交订单</h2><strong data-metric="orders"></strong><p><b data-growth="orders"></b>较上期</p></article>
+          <article class="metric"><h2>客单价</h2><strong data-metric="average"></strong><p><b data-growth="average"></b>较上期</p></article>
+          <article class="metric"><h2>目标完成率</h2><strong data-metric="target"></strong><p>销售目标 <span id="sales-target"></span></p></article>
+        </div>
+        <div class="analysis">
+          <section class="analysis-panel" id="sales-trend" aria-label="销售趋势">
+            <div class="panel-head"><div><h2>销售趋势</h2><p id="trend-cadence"></p></div><span class="chart-unit">人民币 / 万元</span></div>
+            <canvas id="trend-chart" class="chart" role="img" aria-label="销售额趋势折线图"></canvas><div id="chart-dates" class="axis-labels" aria-hidden="true"></div>
+          </section>
+          <section class="analysis-panel" id="sales-regions" aria-label="区域销售额">
+            <div class="panel-head"><div><h2>区域销售额</h2><p>按成交金额排序</p></div></div><ol class="regions" id="region-list"></ol>
+          </section>
+        </div>
+      </section>
+      <section class="screen" id="sales-customers" data-proto-scope="page:customers" data-proto-layer="0" hidden>
+        <div class="heading"><div><h1>我的客户</h1><p>客户归属与跟进记录</p></div></div>
+        <div class="customer-panel">
+          <div class="customer-toolbar">
+            <input type="search" id="customer-search" aria-label="搜索客户名称或编号" placeholder="搜索客户名称或编号">
+            <select id="customer-status" aria-label="客户状态"><option value="">全部状态</option><option>已成交</option><option>跟进中</option><option>待跟进</option></select>
+            <button class="filter-reset" id="reset-customers" type="button">清除筛选</button>
+            <output id="customer-count" aria-live="polite"></output>
+          </div>
+          <div class="table-scroll"><table id="customer-table">
+            <thead><tr><th scope="col">客户名称</th><th scope="col">区域</th><th scope="col">状态</th><th scope="col">累计成交额</th><th scope="col">最近跟进</th><th scope="col">操作</th></tr></thead>
+            <tbody id="customer-rows"></tbody>
+          </table></div>
+        </div>
+      </section>
+    </main>
+    <div class="shade" id="customer-shade" aria-hidden="true" hidden></div>
+    <section class="drawer" id="customer-drawer" data-proto-scope="drawer:customer" data-proto-layer="10" role="dialog" aria-modal="true" aria-labelledby="drawer-heading" hidden>
+      <header class="drawer-head"><h2 id="drawer-heading">客户详情</h2><button type="button" id="close-customer" data-proto-close aria-label="关闭客户详情" title="关闭客户详情">×</button></header>
+      <div class="drawer-body">
+        <h3 id="customer-detail-name"></h3><span id="customer-detail-stage" class="status drawer-stage"></span>
+        <div class="drawer-amount" id="customer-detail-value"><span>累计成交额</span><strong id="customer-detail-total"></strong></div>
+        <h4>客户信息</h4><dl id="customer-detail-fields"></dl>
+        <h4>最近跟进</h4><p id="customer-detail-activity" class="activity"></p>
+      </div>
+    </section>
+  </div>
+  <script>
+    const windows = {
+      30: { dates:"2026.11.01 – 2026.11.30", cadence:"分段汇总", labels:["11/01","11/06","11/12","11/18","11/24","11/30"], trend:[12.8,18.6,16.4,27.2,22.6,31], regions:[["华东",49.2],["华南",36.4],["华北",27.6],["西部",15.4]], orders:126, target:150, previous:114.6, previousOrders:119 },
+      90: { dates:"2026.09.02 – 2026.11.30", cadence:"分段汇总", labels:["09/02","09/19","10/07","10/25","11/12","11/30"], trend:[37.6,42.8,53.4,50.9,66.2,80.5], regions:[["华东",120.3],["华南",96.8],["华北",74.5],["西部",39.8]], orders:315, target:360, previous:293.8, previousOrders:298 }
+    };
+    const customers = [
+      ["晴屿零售","上海 · 华东","已成交",286000,"2026-11-28","确认第二批门店补货规模与发货窗口。"],
+      ["青栈科技","深圳 · 华南","跟进中",112000,"2026-11-27","已发送企业版报价，等待采购审批。"],
+      ["言川商贸","北京 · 华北","跟进中",76000,"2026-11-25","同步下一季度采购计划与合同条款。"],
+      ["云阶供应链","杭州 · 华东","已成交",193600,"2026-11-24","完成验收，确认次月对账节奏。"],
+      ["禾光文创","成都 · 西部","待跟进",0,"2026-11-21","市场活动线索已分配，等待首次沟通。"],
+      ["石桥工业","广州 · 华南","已成交",154800,"2026-11-20","已确认续单需求，整理发货清单。"],
+      ["沐原食品","郑州 · 华北","待跟进",0,"2026-11-18","待约定渠道负责人初次沟通时间。"]
+    ].map(([name,region,status,total,date,activity],index)=>({id:index+1,code:"KH-"+String(index+1).padStart(3,"0"),name,region,status,total,date,activity}));
+    const byId = id => document.getElementById(id);
+    const money = value => "¥" + new Intl.NumberFormat("zh-CN",{maximumFractionDigits:0}).format(value);
+    const amount = value => "¥" + value.toFixed(1) + " 万";
+    const drawer = byId("customer-drawer");
+    const shade = byId("customer-shade");
+    const nav = [...document.querySelectorAll(".menu button")];
+    const screens = [byId("sales-dashboard"),byId("sales-customers")];
+    let days = 30;
+    let detailTrigger;
+
+    function scopeChanged(){
+      document.dispatchEvent(new Event("prototype-annotation:scopechange"));
+    }
+    function drawChart(){
+      const canvas=byId("trend-chart");
+      const width=canvas.clientWidth;
+      const height=canvas.clientHeight;
+      if (!width || !height) return;
+      const dpr=window.devicePixelRatio || 1;
+      canvas.width=Math.round(width*dpr);
+      canvas.height=Math.round(height*dpr);
+      const context=canvas.getContext("2d");
+      context.scale(dpr,dpr);
+      const values=windows[days].trend;
+      const step=Math.ceil(Math.max(...values)/4/5)*5;
+      const top=12, bottom=height-10, left=36, right=width-9;
+      const y=value=>bottom-value/(step*4)*(bottom-top);
+      const x=index=>left+index*(right-left)/(values.length-1);
+      context.font="11px system-ui";
+      context.fillStyle="#5e6e86";
+      for(let i=0;i<=4;i++){
+        context.fillText(i*step,3,y(i*step)+4);
+        context.strokeStyle="#e7edf7";
+        context.beginPath();
+        context.moveTo(left,y(i*step));
+        context.lineTo(right,y(i*step));
+        context.stroke();
+      }
+      context.beginPath();
+      values.forEach((value,index)=>context.lineTo(x(index),y(value)));
+      context.lineTo(right,bottom);
+      context.lineTo(left,bottom);
+      context.closePath();
+      const fill=context.createLinearGradient(0,top,0,bottom);
+      fill.addColorStop(0,"#dce8ff");
+      fill.addColorStop(1,"#f5f8ff");
+      context.fillStyle=fill;
+      context.fill();
+      context.beginPath();
+      values.forEach((value,index)=>context.lineTo(x(index),y(value)));
+      context.lineWidth=2.5;
+      context.strokeStyle="#3565df";
+      context.stroke();
+      values.forEach((value,index)=>{
+        context.beginPath();
+        context.arc(x(index),y(value),3,0,Math.PI*2);
+        context.fillStyle="white";
+        context.fill();
+        context.stroke();
+      });
+    }
+    function renderSales(){
+      const data=windows[days];
+      const total=data.regions.reduce((sum,[,value])=>sum+value,0);
+      const growth = ratio => "+" + ((ratio-1)*100).toFixed(1) + "%";
+      const metrics={revenue:amount(total),orders:String(data.orders),average:money(total*1e4/data.orders),target:(total/data.target*100).toFixed(1)+"%"};
+      const changes={revenue:growth(total/data.previous),orders:growth(data.orders/data.previousOrders),average:growth((total/data.orders)/(data.previous/data.previousOrders))};
+      document.querySelectorAll("[data-metric]").forEach(node=>node.textContent=metrics[node.dataset.metric]);
+      document.querySelectorAll("[data-growth]").forEach(node=>node.textContent=changes[node.dataset.growth]);
+      byId("sales-target").textContent=amount(data.target);
+      byId("sales-dates").textContent=data.dates;
+      byId("trend-cadence").textContent=data.cadence;
+      byId("chart-dates").replaceChildren(...data.labels.map(label=>element("span",label)));
+      byId("trend-chart").setAttribute("aria-label","销售额趋势，单位万元："+data.trend.join("、"));
+      byId("region-list").replaceChildren(...data.regions.map(([name,value])=>{
+        const row=element("li");
+        const text=element("div","","region-line");
+        const meter=element("div","","region-meter");
+        const fill=element("div","","region-fill");
+        fill.style.width=(value/total*100)+"%";
+        meter.append(fill);
+        text.append(element("span",name),element("strong",amount(value)));
+        row.append(text,meter);
+        return row;
+      }));
+      document.querySelectorAll("[data-days]").forEach(button=>button.setAttribute("aria-pressed",String(Number(button.dataset.days)===days)));
+      drawChart();
+    }
+    function element(tag,text="",className=""){
+      const node=document.createElement(tag);
+      node.textContent=text;
+      node.className=className;
+      return node;
+    }
+    function statusLabel(value){
+      const node=element("span",value,"status");
+      node.dataset.status=value;
+      return node;
+    }
+    function renderCustomers(){
+      const keyword=byId("customer-search").value.trim().toLowerCase();
+      const status=byId("customer-status").value;
+      const filtered=customers.filter(customer=>(!status || customer.status===status) && [customer.name,customer.code].some(term=>term.toLowerCase().includes(keyword)));
+      byId("customer-count").textContent="共 "+filtered.length+" 位客户";
+      const rows=filtered.map(customer=>{
+        const row=element("tr");
+        const name=element("span","","customer-name");
+        name.append(element("span",customer.name.slice(0,1),"initials"),element("span",customer.name));
+        const button=element("button","查看","detail-button");
+        button.type="button";
+        button.id="open-customer-"+customer.id;
+        button.dataset.protoRoute="drawer:customer";
+        button.dataset.customerId=customer.id;
+        button.setAttribute("aria-label","查看"+customer.name);
+        [name,customer.region,statusLabel(customer.status),money(customer.total),customer.date,button].forEach(content=>{
+          const cell=element("td");
+          cell.append(content);
+          row.append(cell);
+        });
+        return row;
+      });
+      if (!rows.length){
+        const row=element("tr");
+        const cell=element("td","没有符合条件的客户","empty");
+        cell.colSpan=6;
+        row.append(cell);
+        rows.push(row);
+      }
+      byId("customer-rows").replaceChildren(...rows);
+    }
+    function openCustomer(trigger){
+      const customer=customers.find(item=>item.id===Number(trigger.dataset.customerId));
+      detailTrigger=trigger;
+      byId("customer-detail-name").textContent=customer.name;
+      const stage=byId("customer-detail-stage");
+      stage.textContent=customer.status;
+      stage.dataset.status=customer.status;
+      byId("customer-detail-total").textContent=money(customer.total);
+      byId("customer-detail-fields").replaceChildren(...[["客户编号",customer.code],["所属区域",customer.region],["最近跟进",customer.date]].flatMap(([key,value])=>[element("dt",key),element("dd",value)]));
+      byId("customer-detail-activity").textContent=customer.activity;
+      drawer.hidden=shade.hidden=false;
+      drawer.scrollTop=0;
+      byId("close-customer").focus();
+      scopeChanged();
+    }
+    function closeCustomer(){
+      if (drawer.hidden) return;
+      drawer.hidden=shade.hidden=true;
+      detailTrigger?.focus();
+      scopeChanged();
+    }
+    nav.forEach((button,index)=>button.addEventListener("click",()=>{
+      closeCustomer();
+      screens.forEach((screen,screenIndex)=>screen.hidden=screenIndex!==index);
+      nav.forEach(item=>item.removeAttribute("aria-current"));
+      button.setAttribute("aria-current","page");
+      byId("breadcrumb").textContent="销售工作台 / "+(index ? "我的客户" : "销售看板");
+      byId("sales-workspace").querySelector("main").scrollTop=0;
+      drawChart();
+      scopeChanged();
+    }));
+    byId("sales-period").addEventListener("click",event=>{
+      const button=event.target.closest("[data-days]");
+      if (!button) return;
+      days=Number(button.dataset.days);
+      renderSales();
+    });
+    byId("customer-search").addEventListener("input",renderCustomers);
+    byId("customer-status").addEventListener("change",renderCustomers);
+    byId("reset-customers").addEventListener("click",()=>{
+      byId("customer-search").value="";
+      byId("customer-status").value="";
+      renderCustomers();
+    });
+    byId("customer-rows").addEventListener("click",event=>{
+      const trigger=event.target.closest("[data-customer-id]");
+      if (trigger) openCustomer(trigger);
+    });
+    byId("close-customer").addEventListener("click",closeCustomer);
+    shade.addEventListener("click",closeCustomer);
+    drawer.addEventListener("keydown",event=>{
+      if (event.key==="Escape") closeCustomer();
+      if (event.key==="Tab") event.preventDefault();
+    });
+    new ResizeObserver(drawChart).observe(byId("trend-chart"));
+    renderSales();
+    renderCustomers();
+  </script>
+</body>
+</html>

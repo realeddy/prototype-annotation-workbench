@@ -1,0 +1,50 @@
+{
+  "boards": [
+    {
+      "id": "dashboard",
+      "scope": "page:dashboard",
+      "title": "销售看板",
+      "sourceRoute": [
+        "#nav-dashboard"
+      ],
+      "file": "sales-dashboard.webp",
+      "width": 2880,
+      "height": 1800
+    },
+    {
+      "id": "customers",
+      "scope": "page:customers",
+      "title": "我的客户",
+      "sourceRoute": [
+        "#nav-customers"
+      ],
+      "file": "sales-customers.webp",
+      "width": 2880,
+      "height": 1800
+    },
+    {
+      "id": "customer-detail",
+      "scope": "drawer:customer",
+      "title": "客户详情",
+      "sourceRoute": [
+        "#nav-customers",
+        "#reset-customers",
+        "#open-customer-1"
+      ],
+      "file": "sales-customer-detail.webp",
+      "width": 860,
+      "height": 1800
+    }
+  ],
+  "links": [
+    {
+      "id": "open-customer-detail",
+      "from": "customers",
+      "to": "customer-detail",
+      "fromX": 0.9078993055555555,
+      "fromY": 0.3347222222222222,
+      "toX": 0,
+      "toY": 0.16
+    }
+  ]
+}

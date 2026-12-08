@@ -48,19 +48,19 @@ cp -R ./prototype-annotation-workbench ~/.codex/skills/
 
 ## 复现离线样例
 
-样例使用虚构测试页面。在仓库根目录运行，命令适用于 PowerShell、macOS 和 Linux。
+样例是使用虚构数据的「销售数据看板」。左侧切换「销售看板」和「我的客户」。销售看板可以切换统计周期，我的客户支持搜索、按状态筛选和查看客户详情。在仓库根目录运行以下命令，适用于 PowerShell、macOS 和 Linux。
 
 ```bash
-node -e "require('node:fs').copyFileSync('prototype-annotation-workbench/tests/web-annotation-fixture.html', 'example-demo.html')"
-node prototype-annotation-workbench/scripts/inject-web-annotations.mjs example-demo.html
-node prototype-annotation-workbench/scripts/version-workbench.mjs save ./example-review --version v0.1.0 --title "设置流程评审" --demo example-demo.html
-node prototype-annotation-workbench/scripts/version-workbench.mjs generate-canvas ./example-review --version v0.1.0 --canvas docs/examples/web-annotation-canvas.json
+node -e "require('node:fs').copyFileSync('docs/examples/sales-dashboard.html', 'sales-demo.html')"
+node prototype-annotation-workbench/scripts/inject-web-annotations.mjs sales-demo.html docs/examples/sales-dashboard-annotations.json
+node prototype-annotation-workbench/scripts/version-workbench.mjs save ./sales-review --version v0.1.0 --title "销售数据看板" --demo sales-demo.html
+node prototype-annotation-workbench/scripts/version-workbench.mjs generate-canvas ./sales-review --version v0.1.0 --canvas docs/examples/sales-dashboard-canvas.json
 ```
 
-打开 `example-review/index.html`。在演示中打开标注菜单，进入「三栏审阅 → 全部页面」，点击「详细设置继承团队范围」，进入对应页面并打开两层设置。切到画布可以查看这条交互路径的画板和标注。体验本地编辑时，运行以下命令并打开输出的编辑地址。
+打开 `sales-review/index.html`。在演示中打开标注菜单，进入「三栏审阅 → 全部页面」，点击「累计成交额只统计当前客户」，可跳转到「我的客户」并打开客户详情。画布展示看板、客户列表和详情抽屉。体验本地编辑时，运行以下命令并打开输出的编辑地址。
 
 ```bash
-node prototype-annotation-workbench/scripts/version-workbench.mjs serve ./example-review --version v0.1.0
+node prototype-annotation-workbench/scripts/version-workbench.mjs serve ./sales-review --version v0.1.0
 ```
 
 ## 开发验证
