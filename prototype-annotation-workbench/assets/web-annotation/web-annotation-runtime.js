@@ -27,6 +27,10 @@
   const openReviewButton = document.getElementById("protoWebOpenReview");
   const reviewWorkspace = document.getElementById("protoWebReviewWorkspace");
   const reviewCanvas = document.getElementById("protoWebReviewCanvas");
+  const reviewScrollArea = document.getElementById("protoWebReviewScrollArea");
+  const reviewZoom = document.getElementById("protoWebReviewZoom");
+  const reviewZoomOut = document.getElementById("protoWebReviewZoomOut");
+  const reviewZoomIn = document.getElementById("protoWebReviewZoomIn");
   const reviewPrototypeFrame = document.getElementById("protoWebReviewPrototypeFrame");
   const reviewLeftSplitter = document.getElementById("protoWebReviewSplitterLeft");
   const reviewRightSplitter = document.getElementById("protoWebReviewSplitterRight");
@@ -40,6 +44,8 @@
   const reviewDocsBody = document.getElementById("protoWebReviewDocsBody");
   const reviewNoteList = document.getElementById("protoWebReviewNoteList");
   const reviewNoteCount = document.getElementById("protoWebReviewNoteCount");
+  const reviewRangeControl = document.getElementById("protoWebReviewRange");
+  const reviewLocateStatus = document.getElementById("protoWebReviewLocateStatus");
   const reviewNoteToggle = document.getElementById("protoWebReviewNoteToggle");
   const reviewScopeLabel = document.getElementById("protoWebReviewScope");
 
@@ -55,6 +61,7 @@
   }
 
   const annotations = Array.isArray(annotationData.annotations) ? annotationData.annotations : [];
+  let scopes = Array.isArray(annotationData.scopes) ? annotationData.scopes : [];
   const globalSections = Array.isArray(annotationData.globalSections) ? annotationData.globalSections : [];
   const storageKey = `protoWeb-ui:${annotationData.prototypeId || "prototype"}`;
   const reviewStorageKey = `protoWeb-review:${annotationData.prototypeId || "prototype"}`;
@@ -63,6 +70,8 @@
   const reviewDesignHeight = Number(reviewOptions.designHeight) > 0 ? Number(reviewOptions.designHeight) : 1080;
   const reviewCanvasMargin = 16;
   const reviewPlacementAnchors = new Map();
+  const businessControlSelector = "a[href],button,input,select,textarea,label,summary,[role='button'],[role='link'],[role='combobox'],[role='switch'],[contenteditable='true']";
+  const tdesignPanelSelector = ".t-dialog__ctx .t-dialog,.t-drawer__wrapper .t-drawer";
   let enabled = false;
   let currentNoteId = "";
   let currentPanelNotes = [];
@@ -79,6 +88,8 @@
   let reviewLayoutFrame = 0;
   let reviewSyncFrame = 0;
   let reviewRenderVersion = 0;
+  let reviewRange = "current";
+  let locateVersion = 0;
   let reviewActiveNoteId = "";
   let reviewContextSignature = "";
   let reviewPendingSignature = "";
@@ -89,8 +100,11 @@
 
   openDocsButton.hidden = globalSections.length === 0;
 
-  if (window.mermaid) {
-    window.mermaid.initialize({
+  let configuredMermaid;
+  function configureMermaid(mermaid) {
+    if (configuredMermaid === mermaid) return;
+    configuredMermaid = mermaid;
+    mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
       theme: "base",
@@ -171,7 +185,7 @@
   }
 
   function isScopeCandidateVisible(item) {
-    if (!item?.node || !isElementVisible(item.node, true)) return false;
+    if (!item?.node || !isElementRenderable(item.node, document.body)) return false;
     if (item.layer > 0 || !item.scope.startsWith("page:")) {
       const style = getComputedStyle(item.node);
       if (style.pointerEvents === "none") return false;
@@ -271,6 +285,30 @@
     return { original, visible: { left, top, right, bottom } };
   }
 
+  function markerPosition(clipped, x, y) {
+    const boundary = isReviewMode() ? reviewCanvas.getBoundingClientRect() : {
+      left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight
+    };
+    const left = Math.max(clipped.visible.left, Math.min(clipped.visible.right, clipped.original.left + clipped.original.width * x));
+    const top = Math.max(clipped.visible.top, Math.min(clipped.visible.bottom, clipped.original.top + clipped.original.height * y));
+    const radius = 15;
+    const fits = (px, py) => {
+      if (px - radius < boundary.left || px + radius > boundary.right || py - radius < boundary.top || py + radius > boundary.bottom) return false;
+      return [[0, 0], [-radius, 0], [radius, 0], [0, -radius], [0, radius]].every(([dx, dy]) => {
+        const hit = document.elementsFromPoint(px + dx, py + dy).find(node => reviewPrototypeFrame.contains(node) || !root.contains(node));
+        return !hit?.closest(businessControlSelector);
+      });
+    };
+    const rect = clipped.visible;
+    return [
+      [left, top],
+      [rect.right + radius, top],
+      [rect.left - radius, top],
+      [left, rect.bottom + radius],
+      [left, rect.top - radius]
+    ].find(([px, py]) => fits(px, py)) || null;
+  }
+
   function isPopoverOpen() {
     try {
       return root.matches(":popover-open");
@@ -361,25 +399,50 @@
       .filter(item => item.scope && isScopeCandidateVisible(item));
 
     const explicitOverlays = candidates.filter(item => item.layer > 0 || !item.scope.startsWith("page:"));
+    const tdesignOverlays = Array.from(document.querySelectorAll(tdesignPanelSelector)).filter(node => isScopeCandidateVisible({ node, layer: 1 }));
+    if (tdesignOverlays.length) {
+      const stack = node => Number(getComputedStyle(node.closest(".t-dialog__ctx,.t-drawer__wrapper")).zIndex) || 0;
+      const node = tdesignOverlays.sort((a, b) => stack(a) - stack(b)).at(-1);
+      const scope = node.dataset.protoScope || (node.matches(".t-drawer") ? "drawer:unannotated" : "modal:unannotated");
+      if (!explicitOverlays.some(item => item.node !== node && node.contains(item.node))) {
+        return resolveCustomScope({ node, scope, layer: stack(node) });
+      }
+    }
     if (explicitOverlays.length) {
       explicitOverlays.sort((a, b) => a.layer - b.layer || a.index - b.index);
-      return explicitOverlays[explicitOverlays.length - 1];
+      return resolveCustomScope(explicitOverlays[explicitOverlays.length - 1]);
     }
 
     const implicitOverlay = getImplicitOverlayContext();
-    if (implicitOverlay) return implicitOverlay;
+    if (implicitOverlay) return resolveCustomScope(implicitOverlay);
 
     if (candidates.length) {
       candidates.sort((a, b) => a.layer - b.layer || a.index - b.index);
-      return candidates[candidates.length - 1];
+      return resolveCustomScope(candidates[candidates.length - 1]);
     }
 
     const activePage = document.querySelector(".page.active[id]");
     if (activePage) {
-      return { node: activePage, scope: `page:${activePage.id.replace(/^page-/, "")}`, layer: 0 };
+      return resolveCustomScope({ node: activePage, scope: `page:${activePage.id.replace(/^page-/, "")}`, layer: 0 });
     }
 
-    return { node: document.body, scope: document.body.dataset.protoScope || "page:default", layer: 0 };
+    return resolveCustomScope({ node: document.body, scope: document.body.dataset.protoScope || "page:default", layer: 0 });
+  }
+
+  function resolveCustomScope(context) {
+    for (const scope of scopes) {
+      if (!scope.target) continue;
+      try {
+        const target = document.querySelector(scope.target);
+        if (!target || !isElementRenderable(target, document.body)) continue;
+        if (target === context.node || context.node.contains(target)) {
+          return { ...context, node: target, scope: scope.id, title: scope.title };
+        }
+      } catch (error) {
+        continue;
+      }
+    }
+    return context;
   }
 
   function getScopeNotes(scope = getScopeContext().scope) {
@@ -390,7 +453,10 @@
     if (!note.target) return null;
     try {
       if (scopeNode?.matches?.(note.target)) return scopeNode;
-      return scopeNode?.querySelector?.(note.target) || document.querySelector(note.target);
+      const scoped = scopeNode?.querySelector?.(note.target);
+      if (scoped) return scoped;
+      const target = document.querySelector(note.target);
+      return note.scope === "page:*" || !scopeNode || scopeNode.contains(target) ? target : null;
     } catch (error) {
       console.warn(`标注 ${note.id || note.title || "未命名"} 的 target 选择器无效`, error);
       return null;
@@ -426,8 +492,9 @@
       const yValue = Number(note.y);
       const x = Number.isFinite(xValue) ? Math.min(1, Math.max(0, xValue)) : 0.5;
       const y = Number.isFinite(yValue) ? Math.min(1, Math.max(0, yValue)) : 0.5;
-      const left = Math.max(clipped.visible.left, Math.min(clipped.visible.right, clipped.original.left + clipped.original.width * x));
-      const top = Math.max(clipped.visible.top, Math.min(clipped.visible.bottom, clipped.original.top + clipped.original.height * y));
+      const position = markerPosition(clipped, x, y);
+      if (!position) return;
+      const [left, top] = position;
       desiredIds.add(note.id);
       let marker = existingMarkers.get(note.id);
       if (!marker) {
@@ -516,14 +583,17 @@
   }
 
   async function renderMermaidBlocks(renderRoot) {
-    if (!window.mermaid) return;
     const blocks = Array.from(renderRoot.querySelectorAll("pre code.language-mermaid"));
+    if (!blocks.length) return;
     for (const block of blocks) {
       const pre = block.closest("pre");
       const container = document.createElement("div");
       container.className = "protoWeb-mermaid";
       try {
-        const result = await window.mermaid.render(`protoWeb-mermaid-${++mermaidRenderCounter}`, block.textContent.trim());
+        const mermaid = window.mermaid || await window.__loadPrototypeMermaid?.();
+        if (!mermaid) return;
+        configureMermaid(mermaid);
+        const result = await mermaid.render(`protoWeb-mermaid-${++mermaidRenderCounter}`, block.textContent.trim());
         container.innerHTML = result.svg;
         if (result.bindFunctions) result.bindFunctions(container);
         pre.replaceWith(container);
@@ -776,14 +846,52 @@
     reviewPrototypeFrame.style.height = `${reviewDesignHeight}px`;
     const availableWidth = Math.max(1, reviewCanvas.clientWidth - reviewCanvasMargin * 2);
     const availableHeight = Math.max(1, reviewCanvas.clientHeight - reviewCanvasMargin * 2);
-    const scale = Math.min(availableWidth / reviewDesignWidth, availableHeight / reviewDesignHeight);
-    const left = Math.round((reviewCanvas.clientWidth - reviewDesignWidth * scale) / 2);
-    const top = Math.round((reviewCanvas.clientHeight - reviewDesignHeight * scale) / 2);
+    const fit = Math.min(availableWidth / reviewDesignWidth, availableHeight / reviewDesignHeight);
+    const scale = reviewZoom && reviewZoom.value !== "fit" ? Number(reviewZoom.value) / 100 : fit;
+    const left = Math.max(reviewCanvasMargin, Math.round((reviewCanvas.clientWidth - reviewDesignWidth * scale) / 2));
+    const top = Math.max(reviewCanvasMargin, Math.round((reviewCanvas.clientHeight - reviewDesignHeight * scale) / 2));
+    if (reviewScrollArea) {
+      const zoomed = reviewZoom?.value !== "fit";
+      reviewScrollArea.style.width = zoomed ? `${Math.max(reviewCanvas.clientWidth, Math.ceil(left + reviewDesignWidth * scale + reviewCanvasMargin))}px` : "100%";
+      reviewScrollArea.style.height = zoomed ? `${Math.max(reviewCanvas.clientHeight, Math.ceil(top + reviewDesignHeight * scale + reviewCanvasMargin))}px` : "100%";
+    }
     reviewPrototypeFrame.style.transform = `translate(${left}px, ${top}px) scale(${scale})`;
     reviewPrototypeFrame.dataset.scale = scale.toFixed(4);
+    const levels = reviewZoomLevels();
+    if (reviewZoomOut) reviewZoomOut.disabled = !levels.some(level => level < scale * 100 - .05);
+    if (reviewZoomIn) reviewZoomIn.disabled = !levels.some(level => level > scale * 100 + .05);
     scheduleMarkerLayout();
     scheduleAnnotationAudit();
   }
+
+  reviewZoom?.addEventListener("change", () => {
+    const frame = reviewPrototypeFrame.getBoundingClientRect();
+    const canvas = reviewCanvas.getBoundingClientRect();
+    const x = (canvas.left + reviewCanvas.clientWidth / 2 - frame.left) / frame.width;
+    const y = (canvas.top + reviewCanvas.clientHeight / 2 - frame.top) / frame.height;
+    layoutReviewPrototype();
+    const updatedFrame = reviewPrototypeFrame.getBoundingClientRect();
+    reviewCanvas.scrollBy(updatedFrame.left + x * updatedFrame.width - canvas.left - reviewCanvas.clientWidth / 2,
+      updatedFrame.top + y * updatedFrame.height - canvas.top - reviewCanvas.clientHeight / 2);
+  });
+
+  function reviewZoomLevels() {
+    return Array.from(reviewZoom?.options || [], option => Number(option.value)).filter(Number.isFinite);
+  }
+
+  function stepReviewZoom(direction) {
+    const current = Number(reviewPrototypeFrame.dataset.scale) * 100;
+    const levels = reviewZoomLevels();
+    const next = direction > 0
+      ? levels.find(level => level > current + .05)
+      : levels.findLast(level => level < current - .05);
+    if (next === undefined) return;
+    reviewZoom.value = String(next);
+    reviewZoom.dispatchEvent(new Event("change"));
+  }
+
+  reviewZoomOut?.addEventListener("click", () => stepReviewZoom(-1));
+  reviewZoomIn?.addEventListener("click", () => stepReviewZoom(1));
 
   function scheduleReviewLayout() {
     if (!isReviewMode() || reviewLayoutFrame) return;
@@ -845,9 +953,13 @@
   }
 
   function getReviewScopeLabel(context) {
+    if (context.title) return context.title;
     const scopeNode = context.node;
+    const direct = scopes.find(scope => scope.id === context.scope)?.title
+      || routeElements(`[data-proto-route="${CSS.escape(context.scope)}"]`)[0]?.textContent?.trim();
+    if (!scopeNode) return direct || context.scope.replace(/^(page|drawer|modal|dialog):/, "");
     const activeNav = document.querySelector("[data-proto-page].active, [data-page-link].active, .nav-leaf.active, .menu-item.active");
-    return scopeNode?.dataset?.protoWebTitle || activeNav?.textContent?.trim() || context.scope.replace(/^(page|drawer|modal):/, "");
+    return scopeNode.dataset.protoWebTitle || scopeNode.dataset.title || direct || activeNav?.textContent?.trim() || context.scope.replace(/^(page|drawer|modal|dialog):/, "");
   }
 
   function syncReviewToggle() {
@@ -878,43 +990,139 @@
     window.setTimeout(() => target.classList.remove("protoWeb-review-target-highlight"), 1200);
   }
 
-  function findReviewScrollParent(target) {
-    let parent = target.parentElement;
-    while (parent && parent !== reviewPrototypeFrame) {
-      const style = getComputedStyle(parent);
-      if ((parent.hasAttribute("data-proto-scroll-container") || /(auto|scroll)/.test(style.overflowY)) && parent.scrollHeight > parent.clientHeight + 1) return parent;
-      parent = parent.parentElement;
+  function routeElements(selector, base = document) {
+    if (typeof selector !== "string" || !selector) return [];
+    try {
+      return Array.from(base.querySelectorAll(selector)).filter(node =>
+        (!root.contains(node) || reviewPrototypeFrame.contains(node))
+        && isElementRenderable(node, document.body)
+        && !node.matches(":disabled,[aria-disabled='true']"));
+    } catch {
+      return [];
     }
-    return null;
   }
 
-  function locateReviewTarget(note) {
+  function noteTargetInContext(note) {
     const context = getScopeContext();
+    if (context.scope !== note.scope && !(note.scope === "page:*" && context.scope.startsWith("page:"))) return null;
+    const first = Array.isArray(note.route) ? note.route[0] : note.route;
+    const page = typeof first === "string" && first.match(/^\[data-proto-route="(page:[^"]+)"\]$/)?.[1];
+    if (page && !routeElements(`[data-proto-scope="${CSS.escape(page)}"]`).length) return null;
     const target = findTarget(note, context.node);
-    if (!isElementRenderable(target, context.node)) return;
+    return isElementRenderable(target, context.node) ? target : null;
+  }
+
+  function closeActiveOverlay(context) {
+    const panel = context.node.closest(tdesignPanelSelector + ",dialog,[role='dialog'],[data-proto-layer]") || context.node;
+    const close = routeElements("[data-proto-close],.t-dialog__close,.t-drawer__close-btn,[aria-label='关闭'],[aria-label='Close']", panel)[0];
+    if (close) {
+      close.click();
+      return true;
+    }
+    if (panel.matches("dialog[open]")) {
+      panel.requestClose ? panel.requestClose() : panel.close();
+      return true;
+    }
+    return false;
+  }
+
+  async function locateBusinessNote(note) {
+    const version = ++locateVersion;
+    const waitFor = async (read, milliseconds = 1200) => {
+      const deadline = performance.now() + milliseconds;
+      while (version === locateVersion) {
+        const value = read();
+        if (value || performance.now() >= deadline) return value;
+        await new Promise(resolve => setTimeout(resolve, 40));
+      }
+      return null;
+    };
+    const target = noteTargetInContext(note);
+    if (target) return target;
+    const custom = scopes.find(item => item.id === note.scope);
+    const route = Array.isArray(note.route) ? note.route.slice() : typeof note.route === "string" ? [note.route] : [];
+    const page = note.scope.startsWith("page:") ? note.scope.split(":")[1] : "";
+    if (!route.length) {
+      const scope = custom?.parentScope || note.scope;
+      const scopeSelector = `[data-proto-route="${CSS.escape(scope)}"]`;
+      if (custom?.route) {
+        if (custom.parentScope) route.push(scopeSelector);
+        route.push(custom.route);
+      } else if (page) {
+        const key = CSS.escape(page);
+        route.push(`${scopeSelector},[data-page-link="${key}"],[data-page="${key}"],[data-route="${key}"],[data-proto-page="${key}"]`);
+      } else {
+        route.push(scopeSelector);
+      }
+    }
+    // A nested route can start from the overlay already on screen.
+    let context = getScopeContext();
+    let start = 0;
+    for (let depth = 0; depth < 8 && !context.scope.startsWith("page:") && version === locateVersion; depth += 1) {
+      start = route.findLastIndex(selector => routeElements(selector, context.node).length);
+      if (start >= 0) break;
+      if (!closeActiveOverlay(context)) return null;
+      const previous = context;
+      context = await waitFor(() => {
+        const next = getScopeContext();
+        return next.node !== previous.node ? next : null;
+      });
+      if (!context) return null;
+      const revealed = noteTargetInContext(note);
+      if (revealed) return revealed;
+      start = 0;
+    }
+    for (let index = start; index < route.length && version === locateVersion; index += 1) {
+      const selector = route[index];
+      const step = await waitFor(() => routeElements(selector)[0], 650);
+      if (version !== locateVersion) return null;
+      if (step) {
+        const destination = step.dataset.protoRoute;
+        if (!destination || destination !== getScopeContext().scope || index === route.length - 1) {
+          step.click();
+          document.dispatchEvent(new Event("prototype-annotation:scopechange"));
+          if (destination?.startsWith("page:") && index < route.length - 1) {
+            const pageScope = await waitFor(() => routeElements(`[data-proto-scope="${CSS.escape(destination)}"]`)[0]);
+            if (!pageScope) return null;
+          }
+        }
+      } else if (index === 0 && page && !custom) {
+        const navigate = [window.navigate, window.showPage, window.switchPage, window.openPage].find(handler => typeof handler === "function");
+        if (!navigate) return null;
+        try {
+          navigate.call(window, page);
+        } catch {
+          return null;
+        }
+      } else {
+        return null;
+      }
+    }
+    return waitFor(() => noteTargetInContext(note));
+  }
+
+  function scrollBusinessTarget(note, target) {
+    if (note.scroll !== false && target.getAttribute("data-proto-scroll") !== "none") {
+      target.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    }
+  }
+
+  async function locateReviewTarget(note) {
+    const pending = locateBusinessNote(note);
+    const version = locateVersion;
+    if (reviewLocateStatus) reviewLocateStatus.hidden = true;
+    const target = await pending;
+    if (version !== locateVersion) return;
+    if (!target) {
+      if (reviewLocateStatus) {
+        reviewLocateStatus.textContent = "未找到该标注的页面入口或可见目标";
+        reviewLocateStatus.hidden = false;
+      }
+      return;
+    }
     setReviewActiveNote(note.id);
-    if (note.scroll === false || target.getAttribute("data-proto-scroll") === "none") {
-      highlightReviewTarget(target);
-      return;
-    }
-    const scroller = findReviewScrollParent(target);
-    if (!scroller) {
-      highlightReviewTarget(target);
-      return;
-    }
-    const scrollerRect = scroller.getBoundingClientRect();
-    const targetRect = target.getBoundingClientRect();
-    if (targetRect.top >= scrollerRect.top && targetRect.bottom <= scrollerRect.bottom) {
-      highlightReviewTarget(target);
-      return;
-    }
-    const scale = Number(reviewPrototypeFrame.dataset.scale) || 1;
-    const targetTop = (targetRect.top - scrollerRect.top) / scale + scroller.scrollTop;
-    const targetHeight = targetRect.height / scale;
-    const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    const nextTop = Math.min(maxTop, Math.max(0, targetTop - (scroller.clientHeight - targetHeight) / 2));
-    scroller.scrollTo({ top: nextTop, behavior: "smooth" });
-    window.setTimeout(() => highlightReviewTarget(target), 360);
+    scrollBusinessTarget(note, target);
+    highlightReviewTarget(target);
   }
 
   async function renderReviewNoteList(context = getScopeContext(), notes = getRenderableScopeNotes(context), signature = "") {
@@ -924,7 +1132,7 @@
     syncReviewToggle();
     if (!notes.length) {
       if (renderVersion === reviewRenderVersion) {
-        reviewNoteList.innerHTML = '<div class="protoWeb-review-empty">当前页面暂无标注</div>';
+        reviewNoteList.innerHTML = `<div class="protoWeb-review-empty">${reviewRange === "all" ? "暂无标注" : "当前页面暂无标注"}</div>`;
         reviewContextSignature = signature;
       }
       return;
@@ -946,7 +1154,14 @@
       heading.textContent = note.title;
       const body = document.createElement("div");
       body.className = "protoWeb-content";
-      card.append(number, heading, body);
+      card.append(number, heading);
+      if (reviewRange === "all") {
+        const label = document.createElement("p");
+        label.className = "protoWeb-review-note-scope";
+        label.textContent = note.scope === "page:*" ? "通用标注" : getReviewScopeLabel({ scope: note.scope, node: null });
+        card.append(label);
+      }
+      card.append(body);
       const locate = () => locateReviewTarget(note);
       card.addEventListener("click", locate);
       card.addEventListener("keydown", event => {
@@ -966,9 +1181,10 @@
   function syncReviewContext() {
     if (!isReviewMode()) return;
     const context = getScopeContext();
-    const notes = getRenderableScopeNotes(context);
+    const notes = reviewRange === "all" ? annotations : getRenderableScopeNotes(context);
+    reviewScopeLabel.textContent = getReviewScopeLabel(context);
     if (!notes.some(note => note.id === reviewActiveNoteId)) reviewActiveNoteId = "";
-    const signature = `${context.scope}|${enabled ? 1 : 0}|${notes.map(note => note.id).join(",")}`;
+    const signature = `${reviewRange}|${reviewRange === "all" ? "" : context.scope}|${notes.map(note => note.id).join(",")}`;
     if (signature !== reviewContextSignature && signature !== reviewPendingSignature) {
       reviewPendingSignature = signature;
       renderReviewNoteList(context, notes, signature)
@@ -981,6 +1197,16 @@
     }
     scheduleReviewLayout();
   }
+
+  reviewRangeControl?.addEventListener("click", event => {
+    const button = event.target.closest("button[data-range]");
+    if (!button || button.dataset.range === reviewRange) return;
+    reviewRange = button.dataset.range;
+    reviewRangeControl.querySelectorAll("button").forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+    reviewNoteList.scrollTop = 0;
+    if (reviewLocateStatus) reviewLocateStatus.hidden = true;
+    syncReviewContext();
+  });
 
   function scheduleReviewSync() {
     if (!isReviewMode() || reviewSyncFrame) return;
@@ -1355,6 +1581,18 @@
   }
 
   window.__prototypeWebDiagnostics = {
+    context: getScopeContext,
+    locateNote: locateBusinessNote,
+    scrollTarget: scrollBusinessTarget,
+    markerPosition(target, x, y) {
+      const clipped = getClippedTargetRect(target);
+      return clipped ? markerPosition(clipped, x, y) : null;
+    },
+    setScopes(value) {
+      scopes = Array.isArray(value) ? value : [];
+      scheduleContextRefresh(true);
+    },
+    layout: scheduleReviewLayout,
     inspect() {
       return {
         layerMode: root.dataset.protoWebLayerMode || "unknown",

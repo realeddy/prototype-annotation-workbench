@@ -112,8 +112,8 @@ try {
 }
 checks.push({
   label: "Skill 中文界面元数据正确",
-  passed: metadataSource.includes('display_name: "原型标注"')
-    && metadataSource.includes("$prototype-annotation")
+  passed: metadataSource.includes('display_name: "HTML原型标注工作台"')
+    && metadataSource.includes("$prototype-annotation-workbench")
 });
 checks.push({
   label: "普通标注任务不修改 Skill 自身",
@@ -274,7 +274,7 @@ checks.push({
   passed: webRuntimeSource.includes("openNote(boundNote, marker.__protoWebScopeNotes, marker.__protoWebScope)")
     && webRuntimeSource.includes("if (root.contains(event.target)) return;")
     && webRuntimeSource.includes("function isScopeCandidateVisible")
-    && webRuntimeSource.includes("isElementVisible(item.node, true)")
+    && webRuntimeSource.includes("isElementRenderable(item.node, document.body)")
     && webRuntimeSource.includes("panelScopeMismatchSince")
     && webRuntimeSource.includes("ensureAnnotationLayer(false);")
 });

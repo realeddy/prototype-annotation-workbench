@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <style>{{CSS}}</style>
+</head>
+<body class="version-canvas">
+  <header class="canvas-header">
+    {{NAV}}
+    <h1 id="version-title"></h1>
+    <div id="canvas-actions" class="workbench-actions" hidden></div>
+    <span id="canvas-draft-status" class="canvas-draft-status" role="status"></span>
+  </header>
+  <main id="canvas-scroll" tabindex="0" aria-label="原型画布">
+    <div id="canvas-space">
+      <div id="canvas-plane">
+        <div id="canvas-objects"></div>
+        <svg id="canvas-edges" aria-label="画板导线" xmlns="http://www.w3.org/2000/svg">
+          <defs><marker id="edge-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#4e82ce"/></marker></defs>
+        </svg>
+      </div>
+    </div>
+    <p id="canvas-empty" hidden>暂无画板</p>
+  </main>
+  <div class="canvas-zoom" aria-label="画布缩放">
+    <button id="zoom-out" type="button" aria-label="缩小" title="缩小"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+    <button id="zoom-fit" type="button" aria-label="适应窗口" title="适应窗口"><output id="zoom-value">100%</output></button>
+    <button id="zoom-in" type="button" aria-label="放大" title="放大"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 12h14m-7-7v14"/></svg></button>
+  </div>
+  <p id="workbench-status" class="workbench-status" role="status" hidden></p>
+  <script type="application/json" id="versionWorkbenchData">{{DATA}}</script>
+  <script type="application/json" id="versionWorkbenchConfig">{{CONFIG}}</script>
+  <script>{{JS}}</script>
+</body>
+</html>

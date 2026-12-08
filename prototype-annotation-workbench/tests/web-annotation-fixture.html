@@ -26,6 +26,15 @@
     </section>
     <section id="pageTwo" class="page" data-proto-scope="page:two" data-proto-layer="0" hidden>
       <div id="twoMetrics" class="region">页面二指标卡</div><div id="twoSwitch" class="region">页面二状态开关</div>
+      <button id="openOuter" data-proto-route="modal:outer" type="button">打开设置</button>
+      <section data-proto-scope="modal:outer" data-proto-layer="10" hidden>
+        <button type="button" data-proto-close>关闭设置</button>
+        <button id="openInner" data-proto-route="modal:inner" type="button">打开详细设置</button>
+        <section data-proto-scope="modal:inner" data-proto-layer="20" hidden>
+          <button type="button" data-proto-close>关闭详细设置</button>
+          <div id="innerTarget" class="region">详细设置范围</div>
+        </section>
+      </section>
     </section>
     <section id="pageThree" class="page" data-proto-scope="page:three" data-proto-layer="0" hidden>
       <div id="threeTree" class="region">页面三分类树</div><div id="threeAction" class="region">页面三批量操作</div>
@@ -45,6 +54,7 @@
       { "id": "one-table", "scope": "page:one", "target": "#oneTable", "x": 0.92, "y": 0.76, "title": "页面一表格呈现商品对象", "format": "markdown", "content": "展示查询结果和可用操作。" },
       { "id": "two-metrics", "scope": "page:two", "target": "#twoMetrics", "x": 0.15, "y": 0.68, "title": "页面二指标反映运行状态", "format": "markdown", "content": "指标口径来源于当前统计周期。" },
       { "id": "two-switch", "scope": "page:two", "target": "#twoSwitch", "x": 0.84, "y": 0.3, "title": "页面二开关影响后续任务", "format": "markdown", "content": "关闭前需要确认影响范围。" },
+      { "id": "inner-settings", "scope": "modal:inner", "target": "#innerTarget", "route": ["[data-page='two']", "#openOuter", "#openInner"], "x": 0.4, "y": 0.5, "title": "详细设置继承团队范围", "format": "markdown", "content": "仅对当前负责的团队生效。" },
       { "id": "three-tree", "scope": "page:three", "target": "#threeTree", "x": 0.24, "y": 0.18, "title": "页面三分类树决定管理范围", "format": "markdown", "content": "选中节点后联动右侧内容。" },
       { "id": "three-action", "scope": "page:three", "target": "#threeAction", "x": 0.76, "y": 0.82, "title": "页面三批量操作需要二次确认", "format": "markdown", "content": "不可逆操作必须展示影响数量。" }
     ]
@@ -54,6 +64,12 @@
     document.querySelectorAll("[data-page]").forEach(button => button.addEventListener("click", () => {
       document.querySelectorAll("[data-proto-scope^='page:']").forEach(page => { page.hidden = page.id !== `page${button.dataset.page[0].toUpperCase()}${button.dataset.page.slice(1)}`; });
       document.dispatchEvent(new Event("prototype-annotation:scopechange"));
+    }));
+    document.querySelectorAll("[data-proto-route]").forEach(button => button.addEventListener("click", () => {
+      setTimeout(() => { document.querySelector(`[data-proto-scope="${button.dataset.protoRoute}"]`).hidden = false; }, 70);
+    }));
+    document.querySelectorAll("[data-proto-close]").forEach(button => button.addEventListener("click", () => {
+      button.closest("[data-proto-scope]").hidden = true;
     }));
   </script>
 </body>

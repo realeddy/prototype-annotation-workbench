@@ -6,7 +6,7 @@
 
 ## 私下报告安全问题
 
-请使用仓库的 [GitHub Private Vulnerability Reporting](https://github.com/lin96008-maxlin/prototype-annotation/security/advisories/new) 提交安全问题，不要在公开 Issue 中披露可利用细节或真实业务数据。
+请在 GitHub 仓库的 Security 页使用私密漏洞报告入口，避免在公开 Issue 中披露漏洞细节或真实业务数据。
 
 报告建议包含：
 

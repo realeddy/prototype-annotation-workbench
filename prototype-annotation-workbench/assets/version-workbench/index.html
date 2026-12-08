@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{TITLE}}</title>
+  <style>{{CSS}}</style>
+</head>
+<body class="version-summary">
+  <header class="summary-header">
+    <div class="summary-heading">
+      <span class="workbench-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3M3 8h18"/></svg></span>
+      <h1>版本汇总</h1>
+    </div>
+  </header>
+  <main class="summary-main">
+    <ul id="version-grid" class="version-grid" aria-label="原型版本"></ul>
+    <p id="version-empty" hidden>暂无版本</p>
+    <p id="workbench-status" class="workbench-status" role="status" hidden></p>
+  </main>
+  <script type="application/json" id="versionWorkbenchData">{{DATA}}</script>
+  <script type="application/json" id="versionWorkbenchConfig">{{CONFIG}}</script>
+  <script>{{JS}}</script>
+</body>
+</html>

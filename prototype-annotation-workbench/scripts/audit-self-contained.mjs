@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const scriptPath = fileURLToPath(import.meta.url);
 const scriptDir = path.dirname(scriptPath);
 const skillRoot = path.resolve(process.argv[2] || path.dirname(scriptDir));
-const currentSkillName = "prototype-annotation";
+const currentSkillName = "prototype-annotation-workbench";
 const textExtensions = new Set([".md", ".yaml", ".yml", ".json", ".js", ".mjs", ".cjs", ".css", ".html"]);
 const ignoredNames = new Set(["marked.umd.js", "mermaid.min.js"]);
 const ignoredDirectories = new Set([".git", "node_modules", ".prototype-review"]);

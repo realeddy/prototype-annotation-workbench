@@ -1,6 +1,6 @@
 # 参与贡献
 
-感谢你改进 Prototype Annotation。
+感谢你改进 HTML原型标注工作台。
 
 ## 适合提交的内容
 
@@ -24,19 +24,19 @@
 
 ## 提交 Pull Request
 
-1. 保持 Skill 的职责仅限原型标注、原型说明和编辑写回，不重新设计业务 UI。
+1. 围绕原型标注、原型说明、版本与画布工作流改进 Skill，保留业务 UI。
 2. Web 与移动端共用同一编辑器，避免增加重复实现。
 3. 新规则需要提供正例或反例，不能只增加字符串断言。
 4. 修改注入器、运行时或编辑器后，运行：
 
 ```bash
-node prototype-annotation/scripts/test-skill.mjs
+node prototype-annotation-workbench/scripts/test-skill.mjs
 ```
 
 5. 涉及浏览器交互时，在已安装 Playwright 的环境中运行：
 
 ```bash
-node prototype-annotation/scripts/qa-editor-platform.cjs
+node prototype-annotation-workbench/scripts/qa-editor-platform.cjs
 ```
 
 6. 确保最终 HTML 不依赖 CDN、本地相对资源或外部字体，并保留第三方许可证告知。

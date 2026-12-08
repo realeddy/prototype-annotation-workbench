@@ -69,6 +69,34 @@ async function verifyCase(browser, fixture, platform, expectedScope, preferredPo
     assert.ok(result.visibleNoteIds.length > 0, `${platform} 当前作用域没有可见标注`);
     assert.ok(await page.locator(".proto-editor-marker").count() > 0, `${platform} 未渲染标注圆点`);
     assert.deepEqual(pageErrors, [], `${platform} 页面脚本异常：${pageErrors.join("；")}`);
+    if (platform === "web") {
+      await page.getByRole("tab", { name: /全部页面/ }).click();
+      await page.locator('[data-note-id="inner-settings"] h3').click();
+      await page.locator("#innerTarget.proto-editor-target-highlight").waitFor();
+      await page.locator('[data-note-id="one-table"] h3').click();
+      await page.locator("#oneTable.proto-editor-target-highlight").waitFor();
+      await page.getByRole("button", { name: "新建作用域" }).click();
+      const scopeForm = page.locator("#protoEditorScopeForm");
+      await scopeForm.getByRole("textbox", { name: "标题" }).fill("筛选页作用域");
+      await scopeForm.getByRole("button", { name: "保存作用域" }).click();
+      await page.waitForFunction(() => window.__protoEditorEditor.inspect().scope.startsWith("page:scope-"));
+      await page.getByRole("tab", { name: /全部页面/ }).click();
+      await page.locator('[data-note-id="one-filter"]').getByRole("button", { name: "编辑" }).click();
+      await page.locator("#protoEditorNoteScope").selectOption({ label: "筛选页作用域" });
+      const sessionSaved = page.waitForResponse(async response => response.request().method() === "PUT"
+        && new URL(response.url()).pathname.endsWith("/session") && response.ok()
+        && (await response.json()).operationCount === 2);
+      await page.getByRole("button", { name: "保存标注" }).click();
+      await page.waitForFunction(() => window.__protoEditorEditor.inspect().visibleNoteIds.includes("one-filter"));
+      await sessionSaved;
+      assert.equal(await page.evaluate(() => window.__protoEditorEditor.inspect().operationCount), 2);
+      const applied = spawnSync(process.execPath, [reviewScript, "apply", fixture, "--session", result.sessionId], { encoding: "utf8" });
+      assert.equal(applied.status, 0, applied.stderr || applied.stdout);
+      await page.reload();
+      await page.locator('html[data-proto-editor-runtime-status="ready"]').waitFor();
+      await page.waitForFunction(() => window.__protoEditorEditor.inspect().scope.startsWith("page:scope-")
+        && window.__protoEditorEditor.inspect().visibleNoteIds.includes("one-filter"));
+    }
     return {
       platform,
       scope: result.scope,
@@ -108,6 +136,30 @@ async function verifyDisplayCase(browser, fixture, platform, expectedScope, view
         await page.locator(".protoMobile-marker:visible").first().waitFor();
       }
     }
+    if (platform === "web") {
+      await page.locator("#protoWebOpenReview").evaluate(button => button.click());
+      const zoom = page.getByRole("combobox", { name: "原型缩放" });
+      await zoom.selectOption("150");
+      const dimensions = await page.locator("#protoWebReviewCanvas").evaluate(canvas => {
+        canvas.scrollBy(100, 100);
+        return [canvas.scrollWidth > canvas.clientWidth, canvas.scrollHeight > canvas.clientHeight, canvas.scrollLeft > 0, canvas.scrollTop > 0];
+      });
+      assert.deepEqual(dimensions, [true, true, true, true], "放大审阅后未提供双向滚动");
+      await zoom.selectOption("fit");
+      const range = page.locator("#protoWebReviewRange");
+      const cards = page.locator("#protoWebReviewNoteList [data-note-id]");
+      await cards.last().waitFor();
+      assert.equal(await cards.count(), 2);
+      await range.getByRole("button", { name: "全部页面" }).click();
+      await cards.filter({ hasText: "详细设置继承团队范围" }).click();
+      await page.locator("#innerTarget.protoWeb-review-target-highlight").waitFor();
+      assert.equal(await cards.count(), 7);
+      await cards.filter({ hasText: "页面一表格呈现商品对象" }).click();
+      await page.locator("#oneTable.protoWeb-review-target-highlight").waitFor();
+      await range.getByRole("button", { name: "当前页面" }).click();
+      await cards.last().waitFor();
+      assert.equal(await cards.count(), 2);
+    }
     assert.deepEqual(pageErrors, [], `${platform} 展示运行时脚本异常：${pageErrors.join("；")}`);
     return {
       platform,
@@ -124,7 +176,7 @@ async function verifyDisplayCase(browser, fixture, platform, expectedScope, view
 (async () => {
   const webFixture = prepareFixture("web-annotation-fixture.html", "web-editor.html", "inject-web-annotations.mjs");
   const mobileFixture = prepareFixture("mobile-annotation-fixture.html", "mobile-editor.html", "inject-mobile-annotations.mjs");
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.PROTO_TEST_BROWSER || undefined });
   try {
     const displayResults = [];
     displayResults.push(await verifyDisplayCase(browser, webFixture, "web", "page:one"));

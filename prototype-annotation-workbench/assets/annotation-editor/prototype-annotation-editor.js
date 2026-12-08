@@ -37,6 +37,9 @@
     lastDrawerType: "",
     lastWebOverlayScope: "",
     lastWebOverlayKind: "",
+    lastBusinessClick: null,
+    webContextNode: null,
+    webScopeRoutes: new WeakMap(),
     lastSessionUpdate: ""
   };
 
@@ -148,6 +151,8 @@
 
   function webScopeNode(noteScope, context) {
     if (context && matchesScope(noteScope, context.scope)) return context.scopeNode;
+    const custom = state.session?.workingScopes?.find(scope => scope.id === noteScope);
+    if (custom) return safeQueryUnique(document, custom.target);
     if (!String(noteScope).startsWith("page:")) return null;
     const exact = safeQuery(state.adapter?.businessRoot || document,
       `[data-proto-scope="${escapeSelector(noteScope)}"]`);
@@ -156,6 +161,7 @@
   }
 
   function targetInScope(root, selector, fallbackRoot) {
+    if (root && safeQueryUnique(root.ownerDocument, selector) === root) return root;
     const scoped = safeQuery(root, selector);
     if (scoped) return scoped;
     return safeQueryUnique(fallbackRoot, selector);
@@ -518,6 +524,14 @@
       docsBody: document.getElementById("protoWebReviewDocsBody"),
       rightPanel: document.querySelector(".protoWeb-review-right"),
       getContext() {
+        const published = window.__prototypeWebDiagnostics?.context?.();
+        if (published) {
+          const { node, scope, title } = published;
+          const heading = title || node.dataset.title
+            || node.querySelector(".t-drawer__header,.t-dialog__header-content,.drawer-title,.modal-title,.dialog-title,.page-title,h1,h2")?.textContent.trim()
+            || scope.split(":").slice(1).join(":");
+          return { scope, scopeNode: node, label: heading };
+        }
         const declared = Array.from(appRoot.querySelectorAll("[data-proto-scope]"))
           .map((node, index) => ({
             node,
@@ -608,6 +622,11 @@
 
   function fitWebPrototype() {
     if (state.platform !== "web" || !state.workspace) return;
+    if (window.__prototypeWebDiagnostics?.layout) {
+      window.__prototypeWebDiagnostics.layout();
+      scheduleContextUpdate();
+      return;
+    }
     const { canvas } = state.workspace;
     const frame = document.getElementById("protoWebReviewPrototypeFrame");
     if (!canvas || !frame) return;
@@ -794,6 +813,7 @@
         </div>
         <div class="proto-editor-note-tools-top">
           <span class="proto-editor-current-scope" id="protoEditorCurrentScope">当前页面</span>
+          ${state.platform === "web" ? '<button class="proto-editor-button" id="protoEditorAddScope" type="button">新建作用域</button>' : ""}
           <button class="proto-editor-button primary" id="protoEditorAddNote" type="button">+ 新增标注</button>
         </div>
         <div class="proto-editor-filter" id="protoEditorFilter" aria-label="本轮修改图例">
@@ -804,6 +824,7 @@
           ${filterButton("deleted", "已删除")}
         </div>
       </div>
+      <p class="protoWeb-review-locate-status" id="protoEditorLocateStatus" role="status" hidden></p>
       <div class="proto-editor-note-list" id="protoEditorNoteList"></div>
     `;
     state.adapter.rightPanel.appendChild(panel);
@@ -829,6 +850,7 @@
       renderNotes();
     });
     panel.querySelector("#protoEditorAddNote").addEventListener("click", startTargetSelection);
+    panel.querySelector("#protoEditorAddScope")?.addEventListener("click", buildScopeDialog);
   }
 
   function filterButton(key, label) {
@@ -911,15 +933,18 @@
   async function renderRich(container, content, format) {
     container.innerHTML = normalizeHtml(content, format);
     const mermaidNodes = Array.from(container.querySelectorAll("pre code.language-mermaid"));
-    if (!mermaidNodes.length || !window.mermaid || typeof window.mermaid.run !== "function") return;
-    mermaidNodes.forEach(code => {
-      const block = document.createElement("div");
-      block.className = "mermaid";
-      block.textContent = code.textContent;
-      code.closest("pre").replaceWith(block);
-    });
+    if (!mermaidNodes.length) return;
     try {
-      await window.mermaid.run({ nodes: Array.from(container.querySelectorAll(".mermaid")) });
+      const mermaid = window.mermaid || await window.__loadPrototypeMermaid?.();
+      if (typeof mermaid?.run !== "function") return;
+      const nodes = mermaidNodes.map(code => {
+        const block = document.createElement("div");
+        block.className = "mermaid";
+        block.textContent = code.textContent;
+        code.closest("pre").replaceWith(block);
+        return block;
+      });
+      await mermaid.run({ nodes });
     } catch (error) {
       console.warn("Mermaid 渲染失败", error);
     }
@@ -1032,7 +1057,16 @@
   }
 
   function getContext() {
-    return state.adapter.getContext();
+    const context = state.adapter.getContext();
+    if (state.platform === "web" && context.scopeNode !== state.webContextNode) {
+      const click = state.lastBusinessClick;
+      if (click && performance.now() - click.time < 1200
+        && !context.scopeNode.contains(click.target) && !state.webScopeRoutes.has(context.scopeNode)) {
+        state.webScopeRoutes.set(context.scopeNode, click.target);
+      }
+      state.webContextNode = context.scopeNode;
+    }
+    return context;
   }
 
   function findNoteTarget(note, context = getContext()) {
@@ -1071,6 +1105,8 @@
 
   function scopeDisplayLabel(scope) {
     if (scope === state.scope) return state.scopeLabel || "当前页面";
+    const custom = state.session?.workingScopes?.find(item => item.id === scope);
+    if (custom) return custom.title;
     if (scope.startsWith("page:")) {
       const pageKey = scope.split(":")[1];
       if (state.platform === "web") {
@@ -1234,7 +1270,12 @@
   function resolveMarkerDisplayPoints(entries) {
     const placed = [];
     const candidates = markerCandidates();
-    return entries.map(entry => {
+    return entries.flatMap(entry => {
+      if (state.platform === "web" && window.__prototypeWebDiagnostics?.markerPosition) {
+        const coordinates = window.__prototypeWebDiagnostics.markerPosition(entry.target, Number(entry.note.x) || 0, Number(entry.note.y) || 0);
+        if (!coordinates) return [];
+        return [{ ...entry, display: { left: coordinates[0], top: coordinates[1] } }];
+      }
       const bounds = markerDisplayBounds(entry.target);
       let display = entry.point;
       for (const offset of candidates) {
@@ -1248,7 +1289,7 @@
         }
       }
       placed.push(display);
-      return { ...entry, display };
+      return [{ ...entry, display }];
     });
   }
 
@@ -1421,6 +1462,8 @@
   }
 
   function findWebScopeRoute(scope) {
+    const custom = state.session?.workingScopes?.find(item => item.id === scope);
+    if (custom) return safeQueryUnique(document, custom.route);
     const direct = safeQuery(state.adapter.businessRoot,
       `[data-proto-route="${escapeSelector(scope)}"]`);
     if (direct || !String(scope).startsWith("page:")) return direct;
@@ -1499,9 +1542,26 @@
     }
   }
 
-  function locateNote(id) {
+  let locatingNote = 0;
+  async function locateNote(id) {
     const note = state.session.workingAnnotations.find(item => item.id === id);
     if (!note) return;
+    const router = window.__prototypeWebDiagnostics;
+    if (state.platform === "web" && router?.locateNote) {
+      const request = ++locatingNote;
+      const status = document.getElementById("protoEditorLocateStatus");
+      if (status) status.hidden = true;
+      const target = await router.locateNote(note);
+      if (request !== locatingNote) return;
+      if (target) {
+        router.scrollTarget(note, target);
+        emphasizeNoteTarget(target);
+      } else if (status) {
+        status.textContent = "未找到该标注的页面入口或可见目标";
+        status.hidden = false;
+      }
+      return;
+    }
     activateNoteScope(note);
     const delays = [0, 80, 220, 500, 900];
     const tryLocate = index => {
@@ -1525,10 +1585,15 @@
         scrollContainer.scrollTop + targetRect.top - viewportRect.top - Math.max(20, (viewportRect.height - targetRect.height) / 2)));
       scrollContainer.scrollTo({ top: nextTop, behavior: "smooth" });
     }
+    emphasizeNoteTarget(target);
+    return true;
+  }
+
+  function emphasizeNoteTarget(target) {
+    document.querySelectorAll(".proto-editor-target-highlight").forEach(item => item.classList.remove("proto-editor-target-highlight"));
     target.classList.add("proto-editor-target-highlight");
     setTimeout(() => target.classList.remove("proto-editor-target-highlight"), 1200);
     scheduleContextUpdate();
-    return true;
   }
 
   function buildNoteDialog(note, isNew) {
@@ -1556,6 +1621,17 @@
       aiToggle.setAttribute("aria-checked", String(next));
     });
     const host = backdrop.querySelector("[data-editor-host]");
+    const customScopes = (state.session.workingScopes || []).filter(scope => scope.id !== note.scope);
+    if (customScopes.length && noteState(note) !== "deleted") {
+      const field = document.createElement("label");
+      field.textContent = "作用域";
+      const select = document.createElement("select");
+      select.id = "protoEditorNoteScope";
+      select.append(new Option(scopeDisplayLabel(note.scope), note.scope));
+      customScopes.forEach(scope => select.append(new Option(scope.title, scope.id)));
+      field.append(select);
+      host.parentElement.after(field);
+    }
     host.append(toolbar, editor);
     backdrop.classList.add("is-open");
     backdrop.querySelector('[data-action="close"]').addEventListener("click", closeNoteDialog);
@@ -1587,6 +1663,7 @@
     const title = backdrop.querySelector(".proto-editor-title-input").value.trim();
     const content = sanitizeHtml(editor.innerHTML).trim();
     const contentPolicy = aiToggle.getAttribute("aria-checked") === "true" ? "ai-polish" : "direct";
+    const scope = backdrop.querySelector("#protoEditorNoteScope")?.value || note.scope;
     if (!title) return alert("请填写标注标题。");
     if (!content) return alert("请填写标注内容。");
     if (hasBrokenText(title) || hasBrokenText(content)) return alert("内容中存在乱码，请修正后再保存。");
@@ -1594,9 +1671,16 @@
     if (!isNew
       && title === String(original.title || "").trim()
       && !contentChanged
+      && scope === note.scope
       && contentPolicy === (original._contentPolicy || "direct")) {
       closeNoteDialog();
       return;
+    }
+    if (scope !== note.scope) {
+      const scopeNode = webScopeNode(scope);
+      const target = targetInScope(scopeNode, note.target, document);
+      if (!scopeNode || !target || !scopeNode.contains(target)) return alert("请先打开该作用域，并确认标注目标位于其中。");
+      note.scope = scope;
     }
     note.title = title;
     note.content = contentChanged ? content : original.content;
@@ -1607,6 +1691,62 @@
     queueSave();
     closeNoteDialog();
     renderNotes();
+  }
+
+  function buildScopeDialog() {
+    const context = getContext();
+    const { scopeNode } = context;
+    if (!scopeNode || scopeNode === document.body) return alert("请先打开要添加作用域的页面或弹层。");
+    const parent = state.adapter.businessRoot;
+    const target = createSelector(scopeNode, { scopeNode: parent });
+    const route = findWebScopeRoute(context.scope) || state.webScopeRoutes.get(scopeNode);
+    const backdrop = document.getElementById("protoEditorDialogBackdrop");
+    backdrop.innerHTML = `
+      <section class="proto-editor-dialog" role="dialog" aria-modal="true" aria-label="新建作用域">
+        <header class="proto-editor-dialog-header"><strong>新建作用域</strong><button class="proto-editor-icon-button" type="button" data-action="close" aria-label="关闭">${icons.close}</button></header>
+        <form id="protoEditorScopeForm">
+          <div class="proto-editor-dialog-body">
+            <label>标题<input name="title" maxlength="80" required value="${escapeHtml(context.label)}"></label>
+            <label>页面或弹层定位<input name="target" required value="${escapeHtml(target)}"></label>
+            <label>触发入口定位<input name="route" value="${escapeHtml(route ? createSelector(route, { scopeNode: parent }) : "")}"></label>
+            <p role="alert" hidden></p>
+          </div>
+          <footer class="proto-editor-dialog-footer"><button class="proto-editor-button primary" type="submit">保存作用域</button></footer>
+        </form>
+      </section>`;
+    backdrop.classList.add("is-open");
+    backdrop.querySelector('[data-action="close"]').addEventListener("click", closeNoteDialog);
+    const form = backdrop.querySelector("form");
+    form.elements.title.focus();
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const error = form.querySelector("[role=alert]");
+      const title = form.elements.title.value.trim();
+      const targetSelector = form.elements.target.value.trim();
+      const routeSelector = form.elements.route.value.trim();
+      const targetNode = safeQueryUnique(document, targetSelector);
+      const correctTarget = targetNode && (targetNode === scopeNode || scopeNode.contains(targetNode)) && isRenderable(targetNode);
+      const routeNode = routeSelector && safeQueryUnique(document, routeSelector);
+      const scopes = state.session.workingScopes;
+      const kind = context.scope.split(":")[0];
+      const message = !title ? "请填写标题。"
+        : !correctTarget ? "请选择当前页面或弹层内唯一、可见的元素。"
+        : routeSelector && (!routeNode || !parent.contains(routeNode)) ? "触发入口必须定位到唯一的业务元素。"
+        : !routeSelector && kind !== "page" ? "请提供弹层的触发入口。"
+        : scopes.some(scope => scope.target === targetSelector) ? "此位置已存在独立作用域。" : "";
+      if (message) {
+        error.textContent = message;
+        error.hidden = false;
+        return;
+      }
+      scopes.push({ id: `${kind}:${createUniqueId("scope", scopes)}`, title, target: targetSelector, route: routeSelector, parentScope: context.scope });
+      window.__prototypeWebDiagnostics?.setScopes(scopes);
+      recomputeChanges();
+      queueSave();
+      closeNoteDialog();
+      updateContext();
+      renderNotes();
+    });
   }
 
   function toggleDeleteNote(note, isNew) {
@@ -1641,7 +1781,7 @@
   }
 
   function isEditorNode(node) {
-    return Boolean(node && (node.closest(".proto-editor-overlay,.proto-editor-right-panel,.protoWeb-review-left,.protoMobile-docs-panel,.protoMobile-notes-panel")));
+    return Boolean(node && (node.closest(".proto-editor-overlay,.proto-editor-right-panel,.protoWeb-review-toolbar,.protoWeb-review-left,.protoMobile-docs-panel,.protoMobile-notes-panel")));
   }
 
   function qualifySelector(selector, node, root) {
@@ -1663,7 +1803,7 @@
     const root = context.scopeNode || state.adapter.businessRoot;
     const rootSelector = qualifySelector("", root, root);
     if (node === root && rootSelector) return rootSelector;
-    const stableAttributes = ["data-proto-scroll-container", "data-page-link", "data-drawer", "data-tab", "name"];
+    const stableAttributes = ["data-proto-scope", "data-proto-route", "data-proto-scroll-container", "data-page-link", "data-drawer", "data-tab", "name"];
     for (const name of stableAttributes) {
       if (!node.hasAttribute(name)) continue;
       const value = node.getAttribute(name);
@@ -1702,9 +1842,12 @@
   function createNewNote(target, pointer, context = getContext()) {
     const rect = target.getBoundingClientRect();
     const label = target.getAttribute("aria-label") || target.textContent.trim().replace(/\s+/g, " ").slice(0, 24);
+    const page = state.platform === "web" && Array.from(state.adapter.businessRoot.querySelectorAll('[data-proto-scope^="page:"]'))
+      .find(isRenderable)?.dataset.protoScope;
     return {
       id: createUniqueId("note", state.session.workingAnnotations),
       scope: context.scope,
+      ...(page && !context.scope.startsWith("page:") ? { page } : {}),
       target: createSelector(target, context),
       x: Math.max(0, Math.min(1, ((pointer?.clientX ?? rect.left + rect.width / 2) - rect.left) / rect.width)) || 0.5,
       y: Math.max(0, Math.min(1, ((pointer?.clientY ?? rect.top + rect.height / 2) - rect.top) / rect.height)) || 0.5,
@@ -1757,6 +1900,10 @@
     baseDocs.forEach((base, id) => {
       if (!workingDocs.has(id)) operations.push({ entityType: "global-section", action: "delete", id });
     });
+    const baseScopes = new Set((state.session.baseScopes || []).map(scope => scope.id));
+    (state.session.workingScopes || []).forEach(scope => {
+      if (!baseScopes.has(scope.id)) operations.push({ entityType: "scope", action: "add", id: scope.id, value: scope });
+    });
     state.session.operations = operations;
     updateSaveState("saved");
   }
@@ -1803,7 +1950,13 @@
       target.classList.add("proto-editor-target-hover");
     }, true);
     document.addEventListener("click", event => {
-      if (state.platform === "web") rememberWebOverlayScope(event.target);
+      if (state.platform === "web") {
+        rememberWebOverlayScope(event.target);
+        if (!state.selectingTarget && !isEditorNode(event.target) && state.adapter.businessRoot.contains(event.target)) {
+          const target = event.target.closest("button,a,[role=button],[data-proto-route]") || event.target;
+          state.lastBusinessClick = { target, time: performance.now() };
+        }
+      }
       if (!state.selectingTarget) {
         scheduleContextUpdate();
         return;
@@ -1867,6 +2020,8 @@
     document.documentElement.dataset.protoEditorRuntimeStatus = "initializing";
     try {
       state.session = await api("/session");
+      state.session.workingScopes ??= [];
+      window.__prototypeWebDiagnostics?.setScopes(state.session.workingScopes);
       state.lastSessionUpdate = state.session.updatedAt;
       await ensureWebReviewMode();
       state.adapter = createAdapter();

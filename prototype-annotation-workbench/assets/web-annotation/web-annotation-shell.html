@@ -17,27 +17,47 @@
     <section class="protoWeb-review-center">
       <header class="protoWeb-review-toolbar">
         <span class="protoWeb-review-scope" id="protoWebReviewScope">当前页面</span>
+        <div class="protoWeb-review-zoom-group" role="group" aria-label="缩放控制">
+        <button id="protoWebReviewZoomOut" type="button" aria-label="缩小原型" title="缩小原型">−</button>
+        <select class="protoWeb-review-zoom" id="protoWebReviewZoom" aria-label="原型缩放">
+          <option value="fit">适应窗口</option>
+          <option value="50">50%</option>
+          <option value="75">75%</option>
+          <option value="100">100%</option>
+          <option value="125">125%</option>
+          <option value="150">150%</option>
+          <option value="200">200%</option>
+        </select>
+        <button id="protoWebReviewZoomIn" type="button" aria-label="放大原型" title="放大原型">+</button>
+        </div>
         <div class="protoWeb-review-mode-group" aria-label="标注浏览模式">
           <button id="protoWebReviewModeFloat" type="button">浮动标注</button>
           <button class="is-active" id="protoWebReviewModeColumns" type="button" aria-current="true">三栏审阅</button>
         </div>
       </header>
       <div class="protoWeb-review-canvas" id="protoWebReviewCanvas">
-        <div class="protoWeb-review-prototype-frame" id="protoWebReviewPrototypeFrame"></div>
+        <div class="protoWeb-review-scroll-area" id="protoWebReviewScrollArea">
+          <div class="protoWeb-review-prototype-frame" id="protoWebReviewPrototypeFrame"></div>
+        </div>
       </div>
     </section>
     <div class="protoWeb-review-splitter protoWeb-review-splitter-right" id="protoWebReviewSplitterRight" role="separator" aria-label="调整当前标注宽度" aria-orientation="vertical" title="拖拽调整当前标注宽度"></div>
     <aside class="protoWeb-review-side protoWeb-review-right" aria-label="当前标注">
       <header class="protoWeb-review-side-header">
         <button class="protoWeb-review-icon-button" id="protoWebReviewCollapseRight" type="button" title="收起当前标注" aria-label="收起当前标注">›</button>
-        <span class="protoWeb-review-side-title">当前标注</span>
+        <span class="protoWeb-review-side-title">原型标注</span>
       </header>
+      <div class="protoWeb-review-range" id="protoWebReviewRange" role="group" aria-label="标注范围">
+        <button type="button" data-range="current" aria-pressed="true">当前页面</button>
+        <button type="button" data-range="all" aria-pressed="false">全部页面</button>
+      </div>
       <div class="protoWeb-review-note-tools">
         <span id="protoWebReviewNoteCount">0 条</span>
         <label class="protoWeb-review-toggle-wrap">显示圆点
           <button class="protoWeb-review-toggle" id="protoWebReviewNoteToggle" type="button" role="switch" aria-checked="false" aria-label="显示页面标注"></button>
         </label>
       </div>
+      <p class="protoWeb-review-locate-status" id="protoWebReviewLocateStatus" role="status" hidden></p>
       <div class="protoWeb-review-note-list" id="protoWebReviewNoteList"></div>
       <div class="protoWeb-review-rail">
         <button class="protoWeb-review-icon-button" id="protoWebReviewExpandRight" type="button" title="展开当前标注" aria-label="展开当前标注">‹</button>

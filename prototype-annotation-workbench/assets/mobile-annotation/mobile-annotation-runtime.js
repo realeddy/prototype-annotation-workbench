@@ -76,8 +76,11 @@
   const desktopDocsHardMaxWidth = 820;
   let lastLayoutIssueSignature = "";
 
-  if (window.mermaid) {
-    window.mermaid.initialize({
+  let configuredMermaid;
+  function configureMermaid(mermaid) {
+    if (configuredMermaid === mermaid) return;
+    configuredMermaid = mermaid;
+    mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
       theme: "base",
@@ -442,14 +445,16 @@
   }
 
   async function renderMermaidBlocks(root) {
-    if (!window.mermaid) return;
     const blocks = Array.from(root.querySelectorAll("pre code.language-mermaid"));
     for (const block of blocks) {
       const pre = block.closest("pre");
       const container = document.createElement("div");
       container.className = "protoMobile-mermaid";
       try {
-        const result = await window.mermaid.render(`protoMobile-mermaid-${++mermaidCounter}`, block.textContent.trim());
+        const mermaid = window.mermaid || await window.__loadPrototypeMermaid?.();
+        if (!mermaid) return;
+        configureMermaid(mermaid);
+        const result = await mermaid.render(`protoMobile-mermaid-${++mermaidCounter}`, block.textContent.trim());
         container.innerHTML = result.svg;
         if (result.bindFunctions) result.bindFunctions(container);
         pre.replaceWith(container);

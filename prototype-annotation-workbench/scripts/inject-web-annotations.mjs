@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inlineMermaid } from "./inline-mermaid.mjs";
 import { analyzeAnnotationQuality, attributeValuesOnMarkedElements, countElementsWithAttribute } from "./annotation-quality.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +37,7 @@ const css = readAsset("web-annotation.css");
 const shell = readAsset("web-annotation-shell.html");
 const runtime = readAsset("web-annotation-runtime.js");
 const marked = readAsset("marked.umd.js").replace(/^\/\/# sourceMappingURL=.*$/gm, "");
-const mermaid = readAsset("mermaid.min.js");
+const mermaid = inlineMermaid(assetDir, "protoWebMermaidVendor");
 const markedLicense = readAsset("marked-LICENSE");
 const mermaidLicense = readAsset("mermaid-LICENSE");
 
@@ -144,6 +145,20 @@ function validateData(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("标注数据必须是 JSON 对象");
   if (!Array.isArray(data.annotations)) throw new Error("标注数据缺少 annotations 数组");
   if (!Array.isArray(data.globalSections)) throw new Error("标注数据缺少 globalSections 数组");
+  if (data.scopes !== undefined) {
+    if (!Array.isArray(data.scopes)) throw new Error("scopes 必须是数组");
+    const ids = new Set();
+    for (const scope of data.scopes) {
+      if (!scope || typeof scope.id !== "string" || !/^(page|drawer|modal|dialog):[a-zA-Z0-9_-]+$/.test(scope.id)
+        || typeof scope.title !== "string" || !scope.title.trim()
+        || typeof scope.target !== "string" || !scope.target.trim()
+        || typeof scope.route !== "string" || (!scope.id.startsWith("page:") && !scope.route.trim())) {
+        throw new Error("自定义作用域必须包含有效的 id、title、target 和 route");
+      }
+      if (ids.has(scope.id)) throw new Error(`自定义作用域 id 重复：${scope.id}`);
+      ids.add(scope.id);
+    }
+  }
   if (data.review !== undefined) {
     if (!data.review || typeof data.review !== "object" || Array.isArray(data.review)) throw new Error("review 必须是对象");
     for (const field of ["designWidth", "designHeight"]) {
@@ -254,7 +269,7 @@ const licenseNotices = [
   licenseComment("Marked", markedLicense),
   licenseComment("Mermaid", mermaidLicense)
 ].join("\n");
-const runtimeBlock = `${RUNTIME_START}\n${licenseNotices}\n<script id="protoWebMarkedVendor">${escapeScriptEnd(marked)}</script>\n<script id="protoWebMermaidVendor">${escapeScriptEnd(mermaid)}</script>\n<script id="protoWebWebAnnotationRuntime">\n${escapeScriptEnd(runtime)}\n</script>\n${RUNTIME_END}`;
+const runtimeBlock = `${RUNTIME_START}\n${licenseNotices}\n<script id="protoWebMarkedVendor">${escapeScriptEnd(marked)}</script>\n${mermaid}\n<script id="protoWebWebAnnotationRuntime">\n${escapeScriptEnd(runtime)}\n</script>\n${RUNTIME_END}`;
 html = replaceBlock(html, RUNTIME_START, RUNTIME_END, runtimeBlock, "</body>");
 
 const counts = {

@@ -149,6 +149,7 @@ function createReviewSession(html) {
   const sessionPath = path.join(sessionsDir, `${sessionId}.json`);
   const baseAnnotations = Array.isArray(data.annotations) ? data.annotations : [];
   const baseGlobalSections = Array.isArray(data.globalSections) ? data.globalSections : [];
+  const baseScopes = Array.isArray(data.scopes) ? data.scopes : [];
   const session = {
     format: "protoWeb-review-session@1",
     prototypeId,
@@ -165,6 +166,8 @@ function createReviewSession(html) {
     baseGlobalMeta: data.globalMeta || {},
     workingGlobalMeta: data.globalMeta || {},
     baseGlobalSections,
+    baseScopes,
+    workingScopes: baseScopes,
     workingGlobalSections: baseGlobalSections.map(section => ({ ...section, _editState: "original" })),
     workingAnnotations: baseAnnotations.map(note => ({
       ...note,
@@ -343,6 +346,7 @@ function validateSession(value, expectedSessionId, expectedHash) {
   if (value.baseHtmlHash !== expectedHash) throw new Error("会话基线与当前 HTML 不匹配");
   if (!Array.isArray(value.operations) || !Array.isArray(value.workingAnnotations)) throw new Error("会话缺少标注数据");
   if (!Array.isArray(value.workingGlobalSections)) throw new Error("会话缺少原型说明数据");
+  if (value.workingScopes !== undefined && !Array.isArray(value.workingScopes)) throw new Error("会话作用域数据无效");
 }
 
 function readRequestJson(request, maximumBytes) {
@@ -435,6 +439,11 @@ function buildIncrementalVerificationPlan(session, nextData) {
   const affectedScopes = new Set();
   let geometryOrRouteChanged = false;
 
+  operations.filter(item => item.entityType === "scope").forEach(operation => {
+    affectedScopes.add(operation.id);
+    geometryOrRouteChanged = true;
+  });
+
   annotationOperations.forEach(operation => {
     const before = baseById.get(operation.id);
     const after = nextById.get(operation.id);
@@ -451,7 +460,7 @@ function buildIncrementalVerificationPlan(session, nextData) {
 
   const mode = geometryOrRouteChanged ? "incremental" : "automatic-only";
   const browserChecks = [];
-  if (changedAnnotationIds.length && geometryOrRouteChanged) {
+  if (affectedScopes.size && geometryOrRouteChanged) {
     browserChecks.push("只打开受影响 scope，核对变更标注的目标、圆点位置、列表编号和单击详情。"
     );
   }
@@ -509,6 +518,7 @@ function applySession() {
   const currentPayload = readAnnotationPayload(currentHtml);
   const platform = currentPayload.data.mobile ? "mobile" : "web";
   const nextData = currentPayload.data;
+  if (selected.data.workingScopes?.length || nextData.scopes) nextData.scopes = selected.data.workingScopes || nextData.scopes;
   nextData.globalMeta = selected.data.workingGlobalMeta || nextData.globalMeta || {};
   nextData.globalSections = selected.data.workingGlobalSections.map(section => {
     const clean = { ...section };

@@ -1,0 +1,4 @@
+interface:
+  display_name: "HTML原型标注工作台"
+  short_description: "在单 HTML 原型中生成和编辑业务标注，并管理离线演示、版本和原型画布"
+  default_prompt: "使用 $prototype-annotation-workbench，为我指定的单 HTML 原型添加业务标注和原型说明。"

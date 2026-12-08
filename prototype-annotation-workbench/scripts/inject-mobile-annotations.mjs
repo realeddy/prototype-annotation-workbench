@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { inlineMermaid } from "./inline-mermaid.mjs";
 import { analyzeAnnotationQuality, attributeValuesOnMarkedElements, countElementsWithAttribute } from "./annotation-quality.mjs";
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
@@ -36,7 +37,7 @@ const css = readAsset(assetDir, "mobile-annotation.css");
 const shell = readAsset(assetDir, "mobile-annotation-shell.html");
 const runtime = readAsset(assetDir, "mobile-annotation-runtime.js");
 const marked = readAsset(vendorDir, "marked.umd.js").replace(/^\/\/# sourceMappingURL=.*$/gm, "");
-const mermaid = readAsset(vendorDir, "mermaid.min.js");
+const mermaid = inlineMermaid(vendorDir, "protoMobileMermaidVendor");
 const markedLicense = readAsset(vendorDir, "marked-LICENSE");
 const mermaidLicense = readAsset(vendorDir, "mermaid-LICENSE");
 
@@ -161,7 +162,7 @@ const hasSharedMarked = /id=["']protoWebMarkedVendor["']/.test(html);
 const hasSharedMermaid = /id=["']protoWebMermaidVendor["']/.test(html);
 const vendorBlocks = [
   hasSharedMarked ? "" : `<script id="protoMobileMarkedVendor">${escapeScriptEnd(marked)}</script>`,
-  hasSharedMermaid ? "" : `<script id="protoMobileMermaidVendor">${escapeScriptEnd(mermaid)}</script>`
+  hasSharedMermaid ? "" : mermaid
 ].filter(Boolean).join("\n");
 const licenseNotices = [
   hasSharedMarked ? "" : licenseComment("Marked", markedLicense),

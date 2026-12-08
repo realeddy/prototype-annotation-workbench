@@ -189,7 +189,6 @@ body.proto-editor-edit-mode .protoWeb-review-canvas {
   min-width: 0;
   min-height: 0;
   flex: 1;
-  overflow: hidden;
   background: #dde3ec;
 }
 body.proto-editor-edit-mode .proto-editor-workspace-canvas {
