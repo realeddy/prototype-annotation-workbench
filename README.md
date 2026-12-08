@@ -96,6 +96,16 @@ node prototype-annotation-workbench/scripts/version-workbench.mjs generate-canva
 node prototype-annotation-workbench/scripts/version-workbench.mjs serve ./sales-review --version v0.1.0
 ```
 
+## 更新记录
+
+### 2026-12-08 · 画布编辑与审阅快捷键
+
+- **批注卡片叠放**。手动拖动时，卡片可以盖在画板或其他卡片上，松手后保留落点。草稿重新打开和导出离线 HTML 后也会保留叠放位置。显示层级从底到顶为画板、批注卡片、导线。
+- **选中与删除**。单击画板图片、标题或批注卡片，松手后仍保持选中，顶部的删除按钮可以直接点击。拖动批注时，卡片会持续跟随鼠标。
+- **缩放与平移**。原型画布支持 `Ctrl + 滚轮`，以鼠标位置为中心缩放。Web 演示的标注编辑和三栏审阅也支持这个快捷键，并可按住 `空格 + 鼠标左键` 拖动中间预览区，上下左右平移。
+
+已有版本可重新保存，更新离线 HTML 内嵌的工作台代码。
+
 ## 开发验证
 
 ```bash

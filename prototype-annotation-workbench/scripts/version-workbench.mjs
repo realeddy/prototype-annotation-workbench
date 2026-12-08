@@ -15,7 +15,7 @@ const noteId = "prototypeAnnotationData";
 const navPattern = /<!-- version-workbench:start -->[\s\S]*?<!-- version-workbench:end -->\r?\n?/g;
 const versionPattern = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const maximumBytes = 80 * 1024 * 1024;
-const serverRevision = "optional-canvas-v1";
+const serverRevision = "review-gestures-v1";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -239,7 +239,13 @@ function putAtEnd(html, tag, text) {
 }
 
 function renderDemo(source, entry, token) {
-  const html = source.replace(navPattern, "").replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
+  const runtime = scriptPattern("protoWebWebAnnotationRuntime");
+  const html = source.replace(navPattern, "")
+    .replace(runtime, (match, open, content, close) => {
+      const script = read(path.join(assets, "web-annotation", "web-annotation-runtime.js"));
+      return open + script.replace(/<\/script/gi, "<\\/script") + close;
+    })
+    .replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
   const mountNav = `<script>
 (() => {
   const nav = document.querySelector(".version-tabs--demo");

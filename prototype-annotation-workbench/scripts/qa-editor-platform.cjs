@@ -70,6 +70,7 @@ async function verifyCase(browser, fixture, platform, expectedScope, preferredPo
     assert.ok(await page.locator(".proto-editor-marker").count() > 0, `${platform} 未渲染标注圆点`);
     assert.deepEqual(pageErrors, [], `${platform} 页面脚本异常：${pageErrors.join("；")}`);
     if (platform === "web") {
+      await verifyReviewGestures(page);
       await page.getByRole("tab", { name: /全部页面/ }).click();
       await page.locator('[data-note-id="inner-settings"] h3').click();
       await page.locator("#innerTarget.proto-editor-target-highlight").waitFor();
@@ -159,6 +160,7 @@ async function verifyDisplayCase(browser, fixture, platform, expectedScope, view
     }
     if (platform === "web") {
       await page.locator("#protoWebOpenReview").evaluate(button => button.click());
+      await verifyReviewGestures(page);
       const zoom = page.getByRole("combobox", { name: "原型缩放" });
       await zoom.selectOption("150");
       const dimensions = await page.locator("#protoWebReviewCanvas").evaluate(canvas => {
@@ -192,6 +194,29 @@ async function verifyDisplayCase(browser, fixture, platform, expectedScope, view
   } finally {
     await context.close();
   }
+}
+
+async function verifyReviewGestures(page) {
+  const canvas = page.locator("#protoWebReviewCanvas");
+  const zoom = page.locator("#protoWebReviewZoom");
+  await zoom.selectOption("125");
+  const box = await canvas.boundingBox();
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await page.waitForFunction(() => Number(document.getElementById("protoWebReviewZoom").value) > 125);
+  await canvas.evaluate(node => node.scrollTo(0, 0));
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(x - 90, y - 75, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  const offset = await canvas.evaluate(node => [node.scrollLeft, node.scrollTop]);
+  assert.deepEqual(offset, [90, 75], "Space + 鼠标左键应平移原型预览");
+  await zoom.selectOption("fit");
 }
 
 (async () => {

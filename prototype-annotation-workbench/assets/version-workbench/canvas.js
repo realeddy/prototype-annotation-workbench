@@ -66,35 +66,65 @@ function bindSelection(block, handle) {
   });
   handle.addEventListener("pointerdown", event => {
     if (event.button !== 0) return;
-    select(block);
+    event.preventDefault();
+    handle.focus({ preventScroll: true });
+    if (selection !== block) select(block);
     const left = block.point.x;
     const top = block.point.y;
-    trackPointer(event, (dx, dy) => moveBlock(block, left + dx, top + dy));
+    if (block.type === "board") {
+      trackPointer(event, (dx, dy) => moveBlock(block, left + dx, top + dy));
+      return;
+    }
+    let destination = block.point;
+    block.node.classList.add("is-dragging");
+    trackPointer(event, (dx, dy) => {
+      destination = { x: Math.max(0, Math.round(left + dx)), y: Math.max(0, Math.round(top + dy)) };
+      block.node.style.transform = `translate(${destination.x - left}px, ${destination.y - top}px)`;
+    }, cancelled => {
+      block.node.style.removeProperty("transform");
+      block.node.classList.remove("is-dragging");
+      if (!cancelled) moveBlock(block, destination.x, destination.y);
+    });
   });
 }
 
-function trackPointer(event, move) {
+function trackPointer(event, move, complete) {
   const x = event.clientX;
   const y = event.clientY;
+  const { pointerId } = event;
+  scroll.setPointerCapture(pointerId);
   document.body.classList.add("canvas-moving");
   const onMove = next => {
-    if (next.pointerId === event.pointerId) move((next.clientX - x) / zoom, (next.clientY - y) / zoom, next);
+    if (next.pointerId === pointerId) move((next.clientX - x) / zoom, (next.clientY - y) / zoom, next);
   };
   const finish = next => {
-    if (next.pointerId !== event.pointerId) return;
+    if (next.type !== "blur" && next.pointerId !== pointerId) return;
+    if (complete && next.type === "pointerup") onMove(next);
     document.body.classList.remove("canvas-moving");
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", finish);
     window.removeEventListener("pointercancel", finish);
+    window.removeEventListener("blur", finish);
+    scroll.removeEventListener("lostpointercapture", finish);
+    if (scroll.hasPointerCapture(pointerId)) scroll.releasePointerCapture(pointerId);
+    complete?.(next.type !== "pointerup");
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", finish);
   window.addEventListener("pointercancel", finish);
+  window.addEventListener("blur", finish);
+  scroll.addEventListener("lostpointercapture", finish);
 }
 
 function moveBlock(block, x, y) {
   const next = { x: Math.round(x), y: Math.round(y) };
-  if (block.point.x === next.x && block.point.y === next.y || !canPlace(block, next)) return;
+  if (block.type === "note") {
+    next.x = Math.max(0, next.x);
+    next.y = Math.max(0, next.y);
+  } else if (!canPlace(block, next, boardBlocks.values())) {
+    return;
+  }
+  if (block.point.x === next.x && block.point.y === next.y) return;
   place(block, next);
   markDirty();
   draw();
@@ -118,6 +148,7 @@ function buildBoard(board) {
   node.append(handle, image);
   const block = { type: "board", key: board.id, point: board, node, image, board };
   bindSelection(block, handle);
+  if (edit) image.addEventListener("click", () => select(block));
   return block;
 }
 
@@ -194,8 +225,16 @@ function positionFlow(groups) {
   const byId = new Map(groups.map(group => [group.board.id, group]));
   const placed = [];
   for (const { block, cards } of groups) {
-    for (const item of [block, ...cards]) {
-      if (Number.isFinite(item.point.x) && Number.isFinite(item.point.y)) placeWithoutOverlap(item, item.point, placed);
+    if (Number.isFinite(block.point.x) && Number.isFinite(block.point.y)) {
+      const peers = placed.filter(peer => peer.type === "board");
+      placeWithoutOverlap(block, block.point, peers);
+      placed.push(block);
+    }
+    for (const card of cards) {
+      if (Number.isFinite(card.point.x) && Number.isFinite(card.point.y)) {
+        place(card, { x: Math.max(0, card.point.x), y: Math.max(0, card.point.y) });
+        placed.push(card);
+      }
     }
   }
   let top = start;
@@ -345,6 +384,14 @@ function applyZoom() {
 }
 
 scroll.addEventListener("wheel", event => {
+  if (event.ctrlKey && event.deltaY) {
+    event.preventDefault();
+    const rect = scroll.getBoundingClientRect();
+    const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? scroll.clientHeight : 1;
+    const delta = Math.max(-120, Math.min(120, event.deltaY * unit));
+    setZoom(zoom * Math.pow(1.2, -delta / 100), event.clientX - rect.left, event.clientY - rect.top);
+    return;
+  }
   if (!event.shiftKey || event.ctrlKey || event.deltaX !== 0 || !event.deltaY) return;
   const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? scroll.clientWidth : 1;
   scroll.scrollLeft += event.deltaY * unit;
@@ -352,6 +399,8 @@ scroll.addEventListener("wheel", event => {
 }, { passive: false });
 
 scroll.addEventListener("pointerdown", event => {
+  // Pointer capture can retarget an object's click to the scroll container on release.
+  if (edit && event.button === 0 && (event.target === scroll || event.target === space)) select();
   if (event.pointerType !== "mouse" || ![0, 1].includes(event.button)) return;
   if (event.button === 0 && edit && event.target.closest(".canvas-board h2, .canvas-note, .canvas-edge-hit, .canvas-edge-point")) return;
   const { pointerId, clientX, clientY } = event;
@@ -375,13 +424,13 @@ scroll.addEventListener("pointerdown", event => {
   window.addEventListener("pointercancel", stop);
 });
 
-function setZoom(value) {
-  const centerX = (scroll.scrollLeft + scroll.clientWidth / 2) / zoom;
-  const centerY = (scroll.scrollTop + scroll.clientHeight / 2) / zoom;
+function setZoom(value, anchorX = scroll.clientWidth / 2, anchorY = scroll.clientHeight / 2) {
+  const contentX = (scroll.scrollLeft + anchorX) / zoom;
+  const contentY = (scroll.scrollTop + anchorY) / zoom;
   zoom = Math.max(.2, Math.min(2.5, value));
   applyZoom();
-  scroll.scrollLeft = centerX * zoom - scroll.clientWidth / 2;
-  scroll.scrollTop = centerY * zoom - scroll.clientHeight / 2;
+  scroll.scrollLeft = contentX * zoom - anchorX;
+  scroll.scrollTop = contentY * zoom - anchorY;
 }
 
 function select(item) {
@@ -582,9 +631,6 @@ if (edit) {
   actions.hidden = false;
   refreshActions();
   bindDraftNavigation();
-  scroll.addEventListener("click", event => {
-    if (event.target === scroll || event.target === space) select();
-  });
   window.addEventListener("beforeunload", event => {
     if (!dirty && !saving) return;
     event.preventDefault();

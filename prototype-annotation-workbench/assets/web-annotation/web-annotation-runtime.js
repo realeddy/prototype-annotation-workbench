@@ -864,19 +864,29 @@
     scheduleAnnotationAudit();
   }
 
-  reviewZoom?.addEventListener("change", () => {
+  function applyReviewZoomAt(anchor) {
     const frame = reviewPrototypeFrame.getBoundingClientRect();
     const canvas = reviewCanvas.getBoundingClientRect();
-    const x = (canvas.left + reviewCanvas.clientWidth / 2 - frame.left) / frame.width;
-    const y = (canvas.top + reviewCanvas.clientHeight / 2 - frame.top) / frame.height;
+    const left = anchor?.clientX ?? (canvas.left + reviewCanvas.clientWidth / 2);
+    const top = anchor?.clientY ?? (canvas.top + reviewCanvas.clientHeight / 2);
+    const x = (left - frame.left) / frame.width;
+    const y = (top - frame.top) / frame.height;
     layoutReviewPrototype();
     const updatedFrame = reviewPrototypeFrame.getBoundingClientRect();
-    reviewCanvas.scrollBy(updatedFrame.left + x * updatedFrame.width - canvas.left - reviewCanvas.clientWidth / 2,
-      updatedFrame.top + y * updatedFrame.height - canvas.top - reviewCanvas.clientHeight / 2);
+    if (frame.width && frame.height) {
+      reviewCanvas.scrollBy(updatedFrame.left + x * updatedFrame.width - left, updatedFrame.top + y * updatedFrame.height - top);
+    }
+  }
+
+  reviewZoom?.addEventListener("change", () => {
+    if (!reviewZoom.selectedOptions[0]?.hasAttribute("data-wheel-zoom")) {
+      reviewZoom.querySelector("[data-wheel-zoom]")?.remove();
+    }
+    applyReviewZoomAt();
   });
 
   function reviewZoomLevels() {
-    return Array.from(reviewZoom?.options || [], option => Number(option.value)).filter(Number.isFinite);
+    return Array.from(reviewZoom?.querySelectorAll("option:not([data-wheel-zoom])") || [], option => Number(option.value)).filter(Number.isFinite);
   }
 
   function stepReviewZoom(direction) {
@@ -886,12 +896,99 @@
       ? levels.find(level => level > current + .05)
       : levels.findLast(level => level < current - .05);
     if (next === undefined) return;
+    reviewZoom.querySelector("[data-wheel-zoom]")?.remove();
     reviewZoom.value = String(next);
-    reviewZoom.dispatchEvent(new Event("change"));
+    applyReviewZoomAt();
   }
 
   reviewZoomOut?.addEventListener("click", () => stepReviewZoom(-1));
   reviewZoomIn?.addEventListener("click", () => stepReviewZoom(1));
+
+  function isOnReviewCanvas(event) {
+    if (reviewCanvas.contains(event.target)) return true;
+    if (!event.target.closest?.(".protoWeb-marker, .proto-editor-marker")) return false;
+    const { left, top, right, bottom } = reviewCanvas.getBoundingClientRect();
+    return event.clientX >= left && event.clientX < right && event.clientY >= top && event.clientY < bottom;
+  }
+
+  window.addEventListener("wheel", event => {
+    if (!event.ctrlKey || !event.deltaY || !isReviewMode() || !reviewZoom) return;
+    if (!isOnReviewCanvas(event)) return;
+    event.preventDefault();
+    const current = Number(reviewPrototypeFrame.dataset.scale) * 100;
+    const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? reviewCanvas.clientHeight : 1;
+    const delta = Math.max(-120, Math.min(120, event.deltaY * unit));
+    const percent = Number(Math.max(10, Math.min(200, current * Math.pow(1.2, -delta / 100))).toFixed(2));
+    if (percent === current) return;
+    reviewZoom.querySelector("[data-wheel-zoom]")?.remove();
+    if (!reviewZoomLevels().includes(percent)) {
+      const option = new Option(`${Math.round(percent)}%`, String(percent));
+      option.dataset.wheelZoom = "";
+      reviewZoom.add(option);
+    }
+    reviewZoom.value = String(percent);
+    applyReviewZoomAt(event);
+  }, { passive: false, capture: true });
+
+  let spaceHeld = false;
+  let reviewPan;
+  let suppressPanClick = false;
+  const textEntry = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox']";
+  const syncPanCursor = () => {
+    reviewCanvas.style.cursor = reviewPan ? "grabbing" : spaceHeld ? "grab" : "";
+  };
+  function stopReviewPan() {
+    if (!reviewPan) return;
+    const { pointerId } = reviewPan;
+    reviewPan = null;
+    if (reviewCanvas.hasPointerCapture(pointerId)) reviewCanvas.releasePointerCapture(pointerId);
+    syncPanCursor();
+  }
+  function releaseSpace() {
+    spaceHeld = false;
+    syncPanCursor();
+  }
+  window.addEventListener("keydown", event => {
+    if (event.code !== "Space" || !isReviewMode() || event.ctrlKey || event.metaKey || event.altKey ||
+      event.target.closest?.(textEntry) || event.target.closest?.("[role='dialog'].proto-editor-dialog")) return;
+    if (reviewCanvas.matches(":hover")) event.preventDefault();
+    spaceHeld = true;
+    syncPanCursor();
+  }, true);
+  window.addEventListener("keyup", event => {
+    if (event.code === "Space") releaseSpace();
+  }, true);
+  window.addEventListener("blur", () => {
+    releaseSpace();
+    stopReviewPan();
+  });
+  window.addEventListener("pointerdown", event => {
+    suppressPanClick = false;
+    if (!isReviewMode() || !spaceHeld || event.button !== 0 || reviewPan) return;
+    if (!isOnReviewCanvas(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    reviewPan = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+      left: reviewCanvas.scrollLeft, top: reviewCanvas.scrollTop };
+    suppressPanClick = true;
+    reviewCanvas.setPointerCapture(event.pointerId);
+    syncPanCursor();
+  }, true);
+  reviewCanvas.addEventListener("pointermove", event => {
+    if (event.pointerId !== reviewPan?.pointerId) return;
+    reviewCanvas.scrollTo(reviewPan.left + reviewPan.x - event.clientX, reviewPan.top + reviewPan.y - event.clientY);
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    reviewCanvas.addEventListener(type, event => {
+      if (event.pointerId === reviewPan?.pointerId) stopReviewPan();
+    });
+  }
+  window.addEventListener("click", event => {
+    if (!suppressPanClick || !event.detail) return;
+    suppressPanClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
 
   function scheduleReviewLayout() {
     if (!isReviewMode() || reviewLayoutFrame) return;
@@ -1241,6 +1338,8 @@
 
   function exitReviewMode() {
     if (!isReviewMode()) return;
+    releaseSpace();
+    stopReviewPan();
     reviewRenderVersion += 1;
     reviewContextSignature = "";
     reviewPendingSignature = "";
