@@ -72,7 +72,6 @@ cp -R ./prototype-annotation-workbench ~/.codex/skills/
 | 场景 | 示例指令 |
 | --- | --- |
 | 添加标注 | `使用 $prototype-annotation-workbench，为 prototype.html 添加业务标注和原型说明` |
-| 检查标注 | `检查 prototype.html 的标注内容、作用域和定位` |
 | 保存版本 | `保存版本 v0.1.0，标题为订单评审` |
 | 生成画布 | `为 v0.1.0 生成画布` |
 | 开始编辑 | `进入编辑模式` |
