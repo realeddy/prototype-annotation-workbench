@@ -186,6 +186,10 @@
 
   function isScopeCandidateVisible(item) {
     if (!item?.node || !isElementRenderable(item.node, document.body)) return false;
+    if (item.scope.startsWith("page:") && item.node.matches('[role="tab"][aria-controls]')) {
+      const panel = document.getElementById(item.node.getAttribute("aria-controls"));
+      return item.node.getAttribute("aria-selected") !== "false" && isElementRenderable(panel, document.body);
+    }
     if (item.layer > 0 || !item.scope.startsWith("page:")) {
       const style = getComputedStyle(item.node);
       if (style.pointerEvents === "none") return false;
@@ -454,6 +458,18 @@
     if (layer > 0 || !scope.startsWith("page:")) return null;
     const app = node.closest("[data-proto-app]");
     if (!app || app === node) return null;
+    if (node.matches('[role="tab"][aria-controls]')) {
+      const panel = document.getElementById(node.getAttribute("aria-controls"));
+      if (!panel || !app.contains(panel) || !isElementRenderable(panel, document.body)) return null;
+      const panelScope = panel.closest("[data-proto-scope]");
+      if (panelScope && panelScope !== app && panelScope.dataset.protoScope !== scope) return null;
+      const matches = Array.from(panel.querySelectorAll(note.target)).filter(target => (
+        target.closest("[data-proto-scope]") === panelScope
+        && !target.closest("dialog,[role='dialog'],[aria-modal='true']," + tdesignPanelSelector)
+        && isElementRenderable(target, panel)
+      ));
+      return matches.length === 1 ? matches[0] : null;
+    }
     const pageFamily = scope.split(":").slice(0, 2).join(":");
     const enclosingPage = node.parentElement.closest("[data-proto-scope]");
     if (enclosingPage && app.contains(enclosingPage)

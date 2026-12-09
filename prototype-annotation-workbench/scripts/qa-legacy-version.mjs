@@ -50,6 +50,8 @@ async function makeLegacyHtml() {
       return match.replace(content, () => `\n${JSON.stringify(data, null, 2)}\n  `);
     })
     .replace(' data-proto-scope="page:one" data-proto-layer="0">', '><h2 data-proto-scope="page:one" data-proto-layer="0">旧版标题</h2>')
+    .replace(' data-proto-scope="page:three" data-proto-layer="0" hidden>', ' hidden>')
+    .replace('data-page="three"', 'data-page="three" role="tab" aria-controls="pageThree" data-proto-scope="page:three"')
     .replace("[data-proto-scope^='page:']", ".page[id]")
     .replace('id="oneFilter"', 'id="page-title"');
   assert.doesNotMatch(oldHtml, /id="protoWebReview(?:Zoom|Range)"/);
@@ -92,6 +94,8 @@ async function verifyOffline(browser, title, hasCanvas) {
     await page.locator("#innerTarget.protoWeb-review-target-highlight").waitFor();
     await cards.filter({ hasText: "页面标题" }).click();
     await page.locator("#page-title.protoWeb-review-target-highlight").waitFor();
+    await cards.filter({ hasText: "页面三分类树" }).click();
+    await page.locator("#threeTree.protoWeb-review-target-highlight").waitFor();
     if (hasCanvas) {
       await page.getByRole("link", { name: "画布", exact: true }).click();
       assert.equal(await page.title(), `${title} · 画布`);
