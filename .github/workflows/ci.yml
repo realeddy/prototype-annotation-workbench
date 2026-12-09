@@ -33,11 +33,19 @@ jobs:
       - name: 运行 Skill 完整回归
         run: node prototype-annotation-workbench/scripts/test-skill.mjs
 
+      - name: 安装浏览器回归依赖
+        run: |
+          npm install --no-save --package-lock=false playwright@1.56.1
+          npx playwright install --with-deps chromium
+
+      - name: 检查旧版 HTML 保存与离线审阅
+        run: node prototype-annotation-workbench/scripts/qa-legacy-version.mjs
+
       - name: 检查第三方许可保留逻辑
         shell: bash
         run: |
-          grep -q 'licenseComment("Marked"' prototype-annotation-workbench/scripts/inject-web-annotations.mjs
-          grep -q 'licenseComment("Mermaid"' prototype-annotation-workbench/scripts/inject-web-annotations.mjs
+          grep -q 'licenseComment("Marked"' prototype-annotation-workbench/scripts/web-annotation-framework.mjs
+          grep -q 'licenseComment("Mermaid"' prototype-annotation-workbench/scripts/web-annotation-framework.mjs
           grep -q 'licenseComment("Marked"' prototype-annotation-workbench/scripts/inject-mobile-annotations.mjs
           grep -q 'licenseComment("Mermaid"' prototype-annotation-workbench/scripts/inject-mobile-annotations.mjs
           test -f prototype-annotation-workbench/assets/web-annotation/marked-LICENSE

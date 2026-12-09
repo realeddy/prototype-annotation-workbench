@@ -1,12 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { inlineMermaid } from "./inline-mermaid.mjs";
 import { analyzeAnnotationQuality, attributeValuesOnMarkedElements, countElementsWithAttribute } from "./annotation-quality.mjs";
+import { CSS_START, UI_START, UI_END, refreshWebAnnotationFramework, webHostHtml } from "./web-annotation-framework.mjs";
 
-const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const skillDir = path.dirname(scriptDir);
-const assetDir = path.join(skillDir, "assets", "web-annotation");
 const cliArgs = process.argv.slice(2);
 const migrateLegacy = cliArgs.includes("--migrate-legacy");
 const allowQualityWarnings = cliArgs.includes("--allow-quality-warnings");
@@ -23,49 +19,6 @@ const targetPath = path.resolve(targetArg);
 if (!fs.existsSync(targetPath)) {
   console.error(`目标 HTML 不存在：${targetPath}`);
   process.exit(1);
-}
-
-const CSS_START = "<!-- PROTO_WEB_WEB_ANNOTATION_CSS_START -->";
-const CSS_END = "<!-- PROTO_WEB_WEB_ANNOTATION_CSS_END -->";
-const UI_START = "<!-- PROTO_WEB_WEB_ANNOTATION_UI_START -->";
-const UI_END = "<!-- PROTO_WEB_WEB_ANNOTATION_UI_END -->";
-const RUNTIME_START = "<!-- PROTO_WEB_WEB_ANNOTATION_RUNTIME_START -->";
-const RUNTIME_END = "<!-- PROTO_WEB_WEB_ANNOTATION_RUNTIME_END -->";
-
-const readAsset = name => fs.readFileSync(path.join(assetDir, name), "utf8").trim();
-const css = readAsset("web-annotation.css");
-const shell = readAsset("web-annotation-shell.html");
-const runtime = readAsset("web-annotation-runtime.js");
-const marked = readAsset("marked.umd.js").replace(/^\/\/# sourceMappingURL=.*$/gm, "");
-const mermaid = inlineMermaid(assetDir, "protoWebMermaidVendor");
-const markedLicense = readAsset("marked-LICENSE");
-const mermaidLicense = readAsset("mermaid-LICENSE");
-
-function escapeScriptEnd(source) {
-  return source.replace(/<\/script/gi, "<\\/script");
-}
-
-function licenseComment(name, source) {
-  return `<!-- PROTOTYPE_ANNOTATION_THIRD_PARTY_LICENSE: ${name}\n${source.replace(/--/g, "—")}\n-->`;
-}
-
-function replaceBlock(html, start, end, block, insertBefore) {
-  const startIndex = html.indexOf(start);
-  const endIndex = html.indexOf(end);
-  if (startIndex >= 0 || endIndex >= 0) {
-    if (startIndex < 0 || endIndex < startIndex) throw new Error(`框架区块标记不完整：${start}`);
-    return html.slice(0, startIndex) + block + html.slice(endIndex + end.length);
-  }
-  const anchorIndex = html.toLowerCase().lastIndexOf(insertBefore.toLowerCase());
-  if (anchorIndex < 0) throw new Error(`HTML 缺少 ${insertBefore}`);
-  return html.slice(0, anchorIndex) + block + "\n" + html.slice(anchorIndex);
-}
-
-function removeManagedBlock(html, start, end) {
-  const startIndex = html.indexOf(start);
-  const endIndex = html.indexOf(end);
-  if (startIndex < 0 || endIndex < startIndex) return html;
-  return html.slice(0, startIndex) + html.slice(endIndex + end.length);
 }
 
 function removeElementById(html, id) {
@@ -223,8 +176,7 @@ if (dataArg) {
 
 const currentExistingData = readExistingData(html);
 const existingData = currentExistingData || sourceExistingData;
-const hostAuditHtml = [[CSS_START, CSS_END], [UI_START, UI_END], [RUNTIME_START, RUNTIME_END]]
-  .reduce((source, [start, end]) => removeManagedBlock(source, start, end), html);
+const hostAuditHtml = webHostHtml(html);
 const hostZIndexes = Array.from(hostAuditHtml.matchAll(/z-index\s*:\s*(-?\d+)/gi), match => Number(match[1])).filter(Number.isFinite);
 const hostMaxDeclaredZIndex = hostZIndexes.length ? Math.max(...hostZIndexes) : 0;
 const nativeDialogs = (hostAuditHtml.match(/<dialog\b/gi) || []).length;
@@ -254,23 +206,12 @@ if (currentExistingData) {
   html = html.replace(currentExistingData.match, () => dataScript);
 }
 
-const cssBlock = `${CSS_START}\n<style id="protoWebWebAnnotationStyles">\n${css}\n</style>\n${CSS_END}`;
-html = replaceBlock(html, CSS_START, CSS_END, cssBlock, "</head>");
-
-const uiBlock = `${UI_START}\n${shell}\n${UI_END}`;
-html = replaceBlock(html, UI_START, UI_END, uiBlock, "</body>");
+html = refreshWebAnnotationFramework(html);
 
 if (!currentExistingData) {
   const uiEndIndex = html.indexOf(UI_END) + UI_END.length;
   html = html.slice(0, uiEndIndex) + `\n${dataScript}` + html.slice(uiEndIndex);
 }
-
-const licenseNotices = [
-  licenseComment("Marked", markedLicense),
-  licenseComment("Mermaid", mermaidLicense)
-].join("\n");
-const runtimeBlock = `${RUNTIME_START}\n${licenseNotices}\n<script id="protoWebMarkedVendor">${escapeScriptEnd(marked)}</script>\n${mermaid}\n<script id="protoWebWebAnnotationRuntime">\n${escapeScriptEnd(runtime)}\n</script>\n${RUNTIME_END}`;
-html = replaceBlock(html, RUNTIME_START, RUNTIME_END, runtimeBlock, "</body>");
 
 const counts = {
   root: (html.match(/id=["']prototypeAnnotationRoot["']/g) || []).length,
@@ -297,5 +238,5 @@ console.log(JSON.stringify({
   migratedLegacyFramework: Boolean(migrationReport),
   migrationReport,
   removedLegacyAnonymousRuntimes: anonymousRuntimeCleanup.removedAnonymousRuntime,
-  updatedExistingFramework: html.includes(CSS_START) && html.includes(RUNTIME_START)
+  updatedExistingFramework: html.includes(CSS_START)
 }, null, 2));

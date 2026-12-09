@@ -449,14 +449,47 @@
     return annotations.filter(note => note.scope === scope || (scope.startsWith("page:") && note.scope === "page:*"));
   }
 
-  function findTarget(note, scopeNode) {
+  function findPageTargetOutsideScope(note, context) {
+    const { node, scope, layer } = context;
+    if (layer > 0 || !scope.startsWith("page:")) return null;
+    const app = node.closest("[data-proto-app]");
+    if (!app || app === node) return null;
+    const pageFamily = scope.split(":").slice(0, 2).join(":");
+    const enclosingPage = node.parentElement.closest("[data-proto-scope]");
+    if (enclosingPage && app.contains(enclosingPage)
+      && enclosingPage.dataset.protoScope.split(":").slice(0, 2).join(":") !== pageFamily) return null;
+    const main = node.parentElement.closest(".page[id],main,[role='main']");
+    const isPageHeading = node.matches("h1,h2,h3,h4,h5,h6,header,[role='heading'],.page-title,.page-head");
+    const owner = enclosingPage && app.contains(enclosingPage)
+      ? enclosingPage
+      : isPageHeading ? node.parentElement : main && app.contains(main) ? main : app;
+    const boundary = "[data-proto-scope],.page[id],[role='tabpanel']";
+    const ownerBoundary = owner.closest(boundary);
+    const matches = Array.from(owner.querySelectorAll(note.target)).filter(target => {
+      if (node.contains(target) || !isElementRenderable(target, document.body)) return false;
+      if (target.closest(boundary) !== ownerBoundary) return false;
+      if (target.closest("dialog,[role='dialog'],[aria-modal='true']," + tdesignPanelSelector)) return false;
+      const tab = target.closest("[role='tab'],[data-proto-tab],[data-tab]");
+      if (!tab) return isPageHeading || note.scope === "page:*" ||
+        Boolean(target.closest("h1,h2,h3,h4,h5,h6,[role='heading'],.page-title"));
+      if (tab.getAttribute("aria-selected") === "false") return false;
+      const controlled = tab.getAttribute("aria-controls");
+      const panel = controlled && document.getElementById(controlled);
+      const route = tab.dataset.protoRoute;
+      return (!controlled || (panel && (panel.contains(node) || node.contains(panel))))
+        && (!route?.startsWith("page:") || route === scope || route === pageFamily);
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function findTarget(note, context) {
     if (!note.target) return null;
+    const scopeNode = context.node;
     try {
       if (scopeNode?.matches?.(note.target)) return scopeNode;
       const scoped = scopeNode?.querySelector?.(note.target);
       if (scoped) return scoped;
-      const target = document.querySelector(note.target);
-      return note.scope === "page:*" || !scopeNode || scopeNode.contains(target) ? target : null;
+      return findPageTargetOutsideScope(note, context);
     } catch (error) {
       console.warn(`标注 ${note.id || note.title || "未命名"} 的 target 选择器无效`, error);
       return null;
@@ -464,7 +497,7 @@
   }
 
   function getRenderableScopeNotes(context = getScopeContext()) {
-    return getScopeNotes(context.scope).filter(note => isElementRenderable(findTarget(note, context.node), context.node));
+    return getScopeNotes(context.scope).filter(note => isElementRenderable(findTarget(note, context), context.node));
   }
 
   function renderMarkers() {
@@ -484,7 +517,7 @@
     }
 
     notes.forEach((note, index) => {
-      const target = findTarget(note, context.node);
+      const target = findTarget(note, context);
       if (!isElementVisible(target, true)) return;
       const clipped = getClippedTargetRect(target);
       if (!clipped) return;
@@ -1105,7 +1138,7 @@
     const first = Array.isArray(note.route) ? note.route[0] : note.route;
     const page = typeof first === "string" && first.match(/^\[data-proto-route="(page:[^"]+)"\]$/)?.[1];
     if (page && !routeElements(`[data-proto-scope="${CSS.escape(page)}"]`).length) return null;
-    const target = findTarget(note, context.node);
+    const target = findTarget(note, context);
     return isElementRenderable(target, context.node) ? target : null;
   }
 
@@ -1634,7 +1667,7 @@
     const clippedTargetIds = [];
     const points = [];
     configured.forEach(note => {
-      const target = findTarget(note, context.node);
+      const target = findTarget(note, context);
       if (!target) {
         invalidTargetIds.push(note.id);
         return;

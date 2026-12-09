@@ -10,6 +10,8 @@ node scripts/version-workbench.mjs save "./review" --version v0.1.0 --title "原
 
 省略 `--canvas` 时，已有画布会保留并更新标注卡片。新版本先生成 `index.html` 和 `<版本号>-demo.html`。同一轮明确要求带画布时，在保存命令中加 `--canvas "./canvas.json"`。
 
+保存 Web 演示时同步更新审阅界面、样式和运行脚本，保留已有标注 JSON。单独生成画布、改版本标题或应用草稿时，沿用该版本发布时的审阅组件。遇到不带管理标记的旧组件时，先在副本上执行 Web 注入器的 `--migrate-legacy`。
+
 ## 生成画布
 
 1. 根据用户明确指定的版本或当前正在审阅的版本定位已保存的演示 HTML。Vue 等多文件原型可在隔离的构建副本中打包成单文件，并确认发布文件双击可用。

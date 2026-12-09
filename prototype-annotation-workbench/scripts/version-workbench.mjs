@@ -5,6 +5,8 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { attributeValuesOnMarkedElements } from "./annotation-quality.mjs";
+import { UI_START, refreshWebAnnotationFramework, webHostHtml } from "./web-annotation-framework.mjs";
 
 const scripts = path.dirname(fileURLToPath(import.meta.url));
 const assets = path.join(scripts, "../assets");
@@ -15,7 +17,7 @@ const noteId = "prototypeAnnotationData";
 const navPattern = /<!-- version-workbench:start -->[\s\S]*?<!-- version-workbench:end -->\r?\n?/g;
 const versionPattern = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const maximumBytes = 80 * 1024 * 1024;
-const serverRevision = "review-gestures-v1";
+const serverRevision = "web-framework-bundle-v1";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -239,13 +241,7 @@ function putAtEnd(html, tag, text) {
 }
 
 function renderDemo(source, entry, token) {
-  const runtime = scriptPattern("protoWebWebAnnotationRuntime");
-  const html = source.replace(navPattern, "")
-    .replace(runtime, (match, open, content, close) => {
-      const script = read(path.join(assets, "web-annotation", "web-annotation-runtime.js"));
-      return open + script.replace(/<\/script/gi, "<\\/script") + close;
-    })
-    .replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
+  const html = source.replace(navPattern, "").replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
   const mountNav = `<script>
 (() => {
   const nav = document.querySelector(".version-tabs--demo");
@@ -510,7 +506,7 @@ function editorPage(demo, entry, token) {
     platform: payload(demo, noteId).mobile ? "mobile" : "web",
     stableUrl: `/edit/${token}/${entry.version}/demo?protoWeb-mode=edit`
   };
-  const restored = renderDemo(demo, entry, token);
+  const restored = renderDemo(demo.includes(UI_START) ? refreshWebAnnotationFramework(demo) : demo, entry, token);
   const styles = `<link rel="stylesheet" href="/edit/${token}/editor.css">`;
   const scripts = `<script>window.__PROTOTYPE_ANNOTATION_EDITOR_CONFIG__=${json(config)}</script><script defer src="/edit/${token}/editor.js"></script>`;
   const actions = `<div id="version-apply-actions" hidden><button type="button" class="proto-editor-button primary" id="version-apply-notes">应用到版本</button><output id="version-apply-status" role="status"></output></div><script>
@@ -695,8 +691,18 @@ try {
   if (command === "save") {
     requireValue(options["--version"] && options["--demo"], "保存需要版本号和演示 HTML");
     const current = options["--keep-canvas"] ? readVersion(root, options["--version"]) : null;
+    const source = read(options["--demo"]);
+    const platforms = attributeValuesOnMarkedElements(webHostHtml(source), "data-proto-app", "data-proto-platform");
+    const web = platforms.includes("web") || source.includes(UI_START);
+    let demo = source;
+    if (web) {
+      requireValue(platforms.length === 1 && platforms[0] === "web", 'Web 演示必须有唯一的 data-proto-app 根节点且声明 data-proto-platform="web"');
+      const originalData = source.match(scriptPattern(noteId))?.[0];
+      demo = refreshWebAnnotationFramework(source);
+      requireValue(demo.match(scriptPattern(noteId))?.[0] === originalData, "更新审阅组件时标注数据发生变化");
+    }
     const entry = writeVersion(root, {
-      version: options["--version"], title: options["--title"], demo: read(options["--demo"]),
+      version: options["--version"], title: options["--title"], demo,
       canvas: current?.canvas ?? (options["--canvas"] ? readCapture(options["--canvas"]) : undefined)
     }, { expected: current?.entry.updatedAt });
     console.log(JSON.stringify({ ...entry, index: path.join(root, indexName), demo: path.join(root, entry.demo), canvas: entry.canvas && path.join(root, entry.canvas) }, null, 2));
