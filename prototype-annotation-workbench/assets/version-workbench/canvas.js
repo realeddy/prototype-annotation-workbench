@@ -12,6 +12,9 @@ const hiddenNotes = workbench.hiddenNotes || [];
 const cardPositions = workbench.cardPositions || {};
 const blocks = new Map();
 const boardBlocks = new Map();
+const selectedBlocks = new Set();
+const undoHistory = [];
+const maximumUndoSteps = 50;
 const start = 28;
 const gap = 22;
 let selection;
@@ -35,6 +38,42 @@ function canPlace(block, point, peers = blocks.values()) {
   return rect.x >= 0 && rect.y >= 0 && ![...peers].some(peer => peer !== block && overlap(rect, blockRect(peer)));
 }
 
+function captureUndoState() {
+  return {
+    boards: boards.map(board => ({
+      board,
+      values: { title: board.title, x: board.x, y: board.y, imageScale: board.imageScale }
+    })),
+    links: links.map(link => ({ ...link })),
+    cardPositions: Object.fromEntries(Object.entries(cardPositions).map(([key, point]) => [key, { ...point }])),
+    comments: comments.map(comment => ({ ...comment })),
+    hiddenNotes: hiddenNotes.map(pair => [...pair])
+  };
+}
+
+function recordUndoStep() {
+  undoHistory.push(captureUndoState());
+  if (undoHistory.length > maximumUndoSteps) undoHistory.shift();
+}
+
+function undoLastStep() {
+  const previous = undoHistory.pop();
+  if (!previous) return;
+  boards.splice(0, boards.length, ...previous.boards.map(entry => {
+    Object.assign(entry.board, entry.values);
+    return entry.board;
+  }));
+  links.splice(0, links.length, ...previous.links.map(link => ({ ...link })));
+  comments.splice(0, comments.length, ...previous.comments.map(comment => ({ ...comment })));
+  hiddenNotes.splice(0, hiddenNotes.length, ...previous.hiddenNotes.map(pair => [...pair]));
+  for (const key of Object.keys(cardPositions)) delete cardPositions[key];
+  Object.assign(cardPositions, previous.cardPositions);
+  build();
+  select();
+  markDirty();
+  updateDraftStatus("已撤销 · 保存草稿");
+}
+
 function place(block, point) {
   block.point.x = Math.round(point.x);
   block.point.y = Math.round(point.y);
@@ -56,43 +95,90 @@ function placeWithoutOverlap(block, point, placed) {
 function bindSelection(block, handle) {
   if (!edit) return;
   handle.tabIndex = 0;
-  handle.addEventListener("focus", () => select(block));
-  handle.addEventListener("keydown", event => {
-    const vectors = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
-    const vector = vectors[event.key];
-    if (!vector) return;
-    event.preventDefault();
-    moveBlock(block, block.point.x + vector[0] * 10, block.point.y + vector[1] * 10);
-  });
   handle.addEventListener("pointerdown", event => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || event.target.closest("a, .canvas-image-resize-handle, .canvas-note-resize-handle")) return;
+    if (event.ctrlKey || event.metaKey) { event.preventDefault(); toggleSelectedBlock(block); return; }
     event.preventDefault();
+    if (!selectedBlocks.has(block)) select(block); else { selection = block; refreshActions(); }
     handle.focus({ preventScroll: true });
-    if (selection !== block) select(block);
-    const left = block.point.x;
-    const top = block.point.y;
-    if (block.type === "board") {
-      trackPointer(event, (dx, dy) => moveBlock(block, left + dx, top + dy));
-      return;
-    }
-    let destination = block.point;
-    block.node.classList.add("is-dragging");
+    const origins = [...selectedBlocks].map(item => ({ item, x: item.point.x || 0, y: item.point.y || 0 }));
+    const minX = Math.min(...origins.map(origin => origin.x));
+    const minY = Math.min(...origins.map(origin => origin.y));
+    let delta = { x: 0, y: 0 };
+    for (const origin of origins) origin.item.node.classList.add("is-dragging");
     trackPointer(event, (dx, dy) => {
-      destination = { x: Math.max(0, Math.round(left + dx)), y: Math.max(0, Math.round(top + dy)) };
-      block.node.style.transform = `translate(${destination.x - left}px, ${destination.y - top}px)`;
+      delta = { x: Math.max(-minX, dx), y: Math.max(-minY, dy) };
+      for (const origin of origins) origin.item.node.style.transform = "translate(" + delta.x + "px, " + delta.y + "px)";
     }, cancelled => {
-      block.node.style.removeProperty("transform");
-      block.node.classList.remove("is-dragging");
-      if (!cancelled) moveBlock(block, destination.x, destination.y);
+      for (const origin of origins) { origin.item.node.style.removeProperty("transform"); origin.item.node.classList.remove("is-dragging"); }
+      if (cancelled || (!delta.x && !delta.y)) return;
+      recordUndoStep();
+      for (const origin of origins) place(origin.item, { x: origin.x + delta.x, y: origin.y + delta.y });
+      markDirty(); draw();
     });
   });
+}
+
+function resizeNote(block, event) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  event.stopPropagation();
+  select(block);
+  const startWidth = block.node.offsetWidth;
+  let width = startWidth;
+  trackPointer(event, delta => {
+    width = Math.max(180, Math.min(1200, startWidth + delta));
+    block.node.style.width = Math.round(width) + "px";
+    draw();
+  }, cancelled => {
+    if (cancelled || Math.round(width) === startWidth) {
+      block.node.style.width = Number.isFinite(block.point.width) ? block.point.width + "px" : "";
+      draw();
+      return;
+    }
+    recordUndoStep();
+    block.point.width = Math.round(width);
+    cardPositions[block.key] = block.point;
+    block.node.style.width = block.point.width + "px";
+    draw();
+    markDirty();
+  });
+}
+
+function moveSelectedBlocks(dx, dy) {
+  const moving = [...selectedBlocks];
+  if (!moving.length) return;
+  const minX = Math.min(...moving.map(item => item.point.x || 0));
+  const minY = Math.min(...moving.map(item => item.point.y || 0));
+  const x = Math.max(-minX, dx), y = Math.max(-minY, dy);
+  if (!x && !y) return;
+  recordUndoStep();
+  for (const item of moving) place(item, { x: (item.point.x || 0) + x, y: (item.point.y || 0) + y });
+  markDirty(); draw();
+}
+
+function toggleSelectedBlock(block) {
+  if (selectedBlocks.has(block)) selectedBlocks.delete(block); else selectedBlocks.add(block);
+  selection = [...selectedBlocks].at(-1);
+  refreshSelection();
+}
+
+function refreshSelection() {
+  for (const block of blocks.values()) {
+    const selected = selectedBlocks.has(block);
+    block.node.classList.toggle("selected", selected);
+    block.node.classList.toggle("is-multi-selected", selected && selectedBlocks.size > 1);
+    if (block.resizeHandle) block.resizeHandle.hidden = !selected || selectedBlocks.size !== 1;
+  }
+  drawLinks(); refreshActions();
 }
 
 function trackPointer(event, move, complete) {
   const x = event.clientX;
   const y = event.clientY;
   const { pointerId } = event;
-  scroll.setPointerCapture(pointerId);
+  const capture = event.target.closest(".canvas-board, .canvas-note") || scroll;
+  capture.setPointerCapture(pointerId);
   document.body.classList.add("canvas-moving");
   const onMove = next => {
     if (next.pointerId === pointerId) move((next.clientX - x) / zoom, (next.clientY - y) / zoom, next);
@@ -105,83 +191,84 @@ function trackPointer(event, move, complete) {
     window.removeEventListener("pointerup", finish);
     window.removeEventListener("pointercancel", finish);
     window.removeEventListener("blur", finish);
-    scroll.removeEventListener("lostpointercapture", finish);
-    if (scroll.hasPointerCapture(pointerId)) scroll.releasePointerCapture(pointerId);
+    capture.removeEventListener("lostpointercapture", finish);
+    if (capture.hasPointerCapture(pointerId)) capture.releasePointerCapture(pointerId);
     complete?.(next.type !== "pointerup");
   };
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", finish);
   window.addEventListener("pointercancel", finish);
   window.addEventListener("blur", finish);
-  scroll.addEventListener("lostpointercapture", finish);
+  capture.addEventListener("lostpointercapture", finish);
 }
 
-function moveBlock(block, x, y) {
-  const next = { x: Math.round(x), y: Math.round(y) };
-  if (block.type === "note") {
-    next.x = Math.max(0, next.x);
-    next.y = Math.max(0, next.y);
-  } else if (!canPlace(block, next, boardBlocks.values())) {
-    return;
-  }
-  if (block.point.x === next.x && block.point.y === next.y) return;
-  place(block, next);
-  markDirty();
-  draw();
+const isPageBoard = board => board.scope?.startsWith("page:");
+const isOverlayBoard = board => /^(modal|drawer|dialog):/.test(board.scope || "") || (!board.scope && Boolean(board.sourceRoute?.length));
+
+function boardSize(board) {
+  const pages = boards.filter(isPageBoard);
+  const pageScale = 1000 / (pages.length ? Math.max(...pages.map(page => page.width)) : 2880);
+  const pageBase = page => page.width * pageScale;
+  const pageLimit = page => Math.min(2000, pageBase(page) * (page.imageScale ?? 1));
+  const overlay = isOverlayBoard(board);
+  const base = isPageBoard(board) ? pageBase(board) : overlay
+    ? board.width * pageScale * .8 : Math.min(720, board.width, 560 * board.width / board.height);
+  if (!overlay) return { base, limit: 2000 };
+  const pageWidth = pages.length ? Math.min(...pages.map(pageLimit)) : 1000;
+  const pageHeight = pages.length ? Math.min(...pages.map(page => pageLimit(page) * page.height / page.width)) : 625;
+  const limit = .85 * Math.min(pageWidth, pageHeight * board.width / board.height);
+  return { base, limit };
 }
 
 function boardWidth(board) {
-  return Math.max(1, Math.round(Math.min(920, board.width, 720 * board.width / board.height)));
+  const { base, limit } = boardSize(board);
+  return Math.max(1, Math.round(Math.min(limit, base * (board.imageScale ?? 1))));
 }
 
 function buildBoard(board) {
   const node = element("article", "canvas-board");
   const handle = element("h2", "", board.title);
   const image = element("img");
-  image.src = board.image;
-  image.alt = board.title;
-  image.width = board.width;
-  image.height = board.height;
-  image.draggable = false;
-  node.dataset.boardId = board.id;
-  node.style.width = boardWidth(board) + "px";
+  image.src = board.image; image.alt = board.title; image.width = board.width; image.height = board.height; image.draggable = false;
+  node.dataset.boardId = board.id; node.style.width = boardWidth(board) + "px";
   node.append(handle, image);
   const block = { type: "board", key: board.id, point: board, node, image, board };
-  bindSelection(block, handle);
-  if (edit) image.addEventListener("click", () => select(block));
-  return block;
-}
-
-function cardBody(note) {
-  if (note.format !== "html") return note.body;
-  const template = document.createElement("template");
-  template.innerHTML = note.body || "";
-  const blocks = "p,div,li,blockquote,pre,tr,h1,h2,h3,h4,h5,h6";
-  const parts = [];
-  function collect(node) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      parts.push(node.textContent);
-    } else if (node.nodeType === Node.ELEMENT_NODE) {
-      if (node.matches("script,style,template,noscript")) return;
-      if (node.matches("br")) parts.push("\n");
-      const block = node.matches(blocks);
-      if (block) parts.push("\n");
-      node.childNodes.forEach(collect);
-      if (block) parts.push("\n");
-    }
+  if (edit) {
+    const resize = button("↘", () => {});
+    resize.className = "canvas-image-resize-handle";
+    resize.setAttribute("aria-label", "拖动缩放图片"); resize.title = "拖动以调整图片大小"; resize.hidden = true;
+    resize.addEventListener("pointerdown", event => resizeBoard(block, event));
+    node.append(resize); block.resizeHandle = resize;
   }
-  template.content.childNodes.forEach(collect);
-  return parts.join("").replace(/\n[ \t]*\n+/g, "\n").trim();
+  bindSelection(block, node);
+  return block;
 }
 
 function buildCard(board, note, local = false) {
   const key = JSON.stringify([board.id, note.id]);
   const node = element("article", "canvas-note");
   node.dataset.noteId = note.id;
-  node.append(element("strong", "", note.title), element("p", "", cardBody(note)));
+  const body = element("div", "canvas-note-body");
+  if (note.format === "html") body.append(cleanCanvasContent(note.body));
+  else body.textContent = note.body;
+  node.append(element("strong", "", note.title), body);
   const point = Object.hasOwn(cardPositions, key) ? cardPositions[key] : {};
+  if (Number.isFinite(point.width)) node.style.width = Math.max(180, Math.min(1200, point.width)) + "px";
   const block = { type: "note", key, point, node, note, board, local };
+  if (edit) {
+    const resize = button("↘", () => {});
+    resize.className = "canvas-note-resize-handle";
+    resize.setAttribute("aria-label", "拖动调整批注框宽度");
+    resize.title = "拖动以调整批注框宽度";
+    resize.hidden = true;
+    resize.addEventListener("pointerdown", event => resizeNote(block, event));
+    node.append(resize);
+    block.resizeHandle = resize;
+  }
   bindSelection(block, node);
+  if (edit) node.addEventListener("dblclick", event => {
+    if (!event.target.closest("a")) editComment(block);
+  });
   return block;
 }
 
@@ -226,8 +313,7 @@ function positionFlow(groups) {
   const placed = [];
   for (const { block, cards } of groups) {
     if (Number.isFinite(block.point.x) && Number.isFinite(block.point.y)) {
-      const peers = placed.filter(peer => peer.type === "board");
-      placeWithoutOverlap(block, block.point, peers);
+      place(block, { x: Math.max(0, block.point.x), y: Math.max(0, block.point.y) });
       placed.push(block);
     }
     for (const card of cards) {
@@ -279,7 +365,7 @@ function build() {
       .filter(note => board.scope && note.scope === board.scope &&
         (!note.page || !boardPage || note.page === boardPage) &&
         !hiddenNotes.some(([boardId, noteId]) => boardId === board.id && noteId === note.id))
-      .map(note => buildCard(board, note, localIds.has(note.id)));
+      .map(note => buildCard(board, local.find(item => item.id === note.id) || note, localIds.has(note.id)));
     const displayed = new Set(cards.map(card => card.note.id));
     cards.push(...local.filter(note => !displayed.has(note.id)).map(note => buildCard(board, note, true)));
     objects.append(block.node, ...cards.map(card => card.node));
@@ -402,7 +488,7 @@ scroll.addEventListener("pointerdown", event => {
   // Pointer capture can retarget an object's click to the scroll container on release.
   if (edit && event.button === 0 && (event.target === scroll || event.target === space)) select();
   if (event.pointerType !== "mouse" || ![0, 1].includes(event.button)) return;
-  if (event.button === 0 && edit && event.target.closest(".canvas-board h2, .canvas-note, .canvas-edge-hit, .canvas-edge-point")) return;
+  if (event.button === 0 && edit && event.target.closest(".canvas-board, .canvas-note, .canvas-edge-hit, .canvas-edge-point")) return;
   const { pointerId, clientX, clientY } = event;
   const left = scroll.scrollLeft;
   const top = scroll.scrollTop;
@@ -434,11 +520,10 @@ function setZoom(value, anchorX = scroll.clientWidth / 2, anchorY = scroll.clien
 }
 
 function select(item) {
-  if (selection?.node) selection.node.classList.remove("selected");
-  selection = item;
-  if (selection?.node) selection.node.classList.add("selected");
-  drawLinks();
-  refreshActions();
+  for(const block of selectedBlocks)block.node.classList.remove("selected");
+  selectedBlocks.clear();selection=item;
+  if(item?.node&&item.type!=="link")selectedBlocks.add(item);
+  refreshSelection();
 }
 
 function markDirty() {
@@ -451,6 +536,7 @@ function markDirty() {
 function refreshActions() {
   if (!edit) return;
   actions.replaceChildren();
+  if (selectedBlocks.size > 1) { actions.append(button("删除所选（" + selectedBlocks.size + "）", removeSelection, "danger")); return; }
   actions.append(button("新增图片", () => filePicker.click()));
   if (boards.length) actions.append(button("新增批注", addComment));
   if (boards.length > 1) actions.append(button("新增导线", addLink));
@@ -459,67 +545,83 @@ function refreshActions() {
     actions.append(button("修改标题", () => {
       openForm("修改画板标题", [{ name: "title", label: "画板标题", value: board.title, maxLength: 100 }], fields => {
         if (!fields.title.trim()) throw new Error("请输入画板标题");
-        board.title = fields.title.trim();
-        markDirty();
-        build();
-        select(boardBlocks.get(board.id));
+        recordUndoStep(); board.title = fields.title.trim(); markDirty(); build(); select(boardBlocks.get(board.id));
       });
-    }), button("删除画板", () => removeSelection(), "danger"));
-  } else if (selection?.type === "link") {
-    actions.append(button("删除导线", () => removeSelection(), "danger"));
-  } else if (selection?.type === "note") {
-    actions.append(button("删除批注", () => removeSelection(), "danger"));
-  }
+    }), button("删除画板", removeSelection, "danger"));
+  } else if (selection?.type === "link") actions.append(button("删除导线", removeSelection, "danger"));
+  else if (selection?.type === "note") actions.append(button("编辑批注", () => editComment(selection)), button("删除批注", removeSelection, "danger"));
+}
+
+function removeBoard(board) {
+  boards.splice(boards.indexOf(board), 1);
+  for (let i=links.length-1;i>=0;i--) if(links[i].from===board.id||links[i].to===board.id) links.splice(i,1);
+  for (let i=comments.length-1;i>=0;i--) if(comments[i].boardId===board.id) comments.splice(i,1);
+  for (let i=hiddenNotes.length-1;i>=0;i--) if(hiddenNotes[i][0]===board.id) hiddenNotes.splice(i,1);
+  for (const key of Object.keys(cardPositions)) if(JSON.parse(key)[0]===board.id) delete cardPositions[key];
+}
+
+function removeNote(block) {
+  if(block.local) { const index=comments.findIndex(note=>note.id===block.note.id); if(index>=0) comments.splice(index,1); }
+  if(notes.some(note=>note.id===block.note.id)&&!hiddenNotes.some(([boardId,noteId])=>boardId===block.board.id&&noteId===block.note.id)) hiddenNotes.push([block.board.id,block.note.id]);
+  delete cardPositions[block.key];
 }
 
 function removeSelection() {
-  const current = selection;
-  const name = current.type === "board" ? current.board.title : current.type === "note" ? current.note.title : "导线";
-  openForm("删除" + name + "？", [], () => {
-    if (current.type === "board") {
-      boards.splice(boards.indexOf(current.board), 1);
-      const boardId = current.board.id;
-      for (let index = links.length - 1; index >= 0; index -= 1) {
-        if (links[index].from === boardId || links[index].to === boardId) links.splice(index, 1);
-      }
-      for (let index = comments.length - 1; index >= 0; index -= 1) {
-        if (comments[index].boardId === boardId) comments.splice(index, 1);
-      }
-      for (let index = hiddenNotes.length - 1; index >= 0; index -= 1) {
-        if (hiddenNotes[index][0] === boardId) hiddenNotes.splice(index, 1);
-      }
-      for (const key of Object.keys(cardPositions)) {
-        if (JSON.parse(key)[0] === boardId) delete cardPositions[key];
-      }
-    } else if (current.type === "note") {
-      if (current.local) comments.splice(comments.findIndex(note => note.id === current.note.id), 1);
-      else hiddenNotes.push([current.board.id, current.note.id]);
-      delete cardPositions[current.key];
-    } else {
-      links.splice(links.indexOf(current.link), 1);
+  const items=[...selectedBlocks], current=selection;
+  if(!items.length&&!current)return;
+  const many=items.length>1;
+  const name=many?"所选 "+items.length+" 项":current?.type==="board"?current.board.title:current?.type==="note"?current.note.title:"导线";
+  openForm("删除"+name+"？",[],()=>{
+    recordUndoStep();
+    if(many) for(const item of items){if(item.type==="board")removeBoard(item.board);else if(item.type==="note")removeNote(item);}
+    else if(current.type==="board")removeBoard(current.board);
+    else if(current.type==="note")removeNote(current);
+    else links.splice(links.indexOf(current.link),1);
+    select(); markDirty(); build();
+  },"删除");
+}
+
+function resizeBoard(block,event) {
+  if (event.button !== 0) return;
+  event.preventDefault();event.stopPropagation();select(block);
+  const {base,limit}=boardSize(block.board), startWidth=block.image.offsetWidth;
+  const minimum=Math.min(limit,Math.max(48,base*.2));let width=startWidth;
+  trackPointer(event,dx=>{width=Math.max(minimum,Math.min(limit,startWidth+dx));block.node.style.width=Math.round(width)+"px";draw();},cancelled=>{
+    if (cancelled || Math.round(width) === startWidth) {
+      block.node.style.width = startWidth + "px";
+      draw();
+      return;
     }
-    select();
-    markDirty();
-    build();
-  }, "删除");
+    recordUndoStep();
+    block.board.imageScale=width/base;block.node.style.width=boardWidth(block.board)+"px";draw();markDirty();
+  });
 }
 
 function addComment() {
+  return editComment();
+}
+
+async function editComment(current) {
+  const original = current?.note;
   const options = boards.map(board => ({ label: board.title, value: board.id }));
-  openForm("新增批注", [
-    { name: "boardId", label: "画板", options, value: selection?.board?.id || boards[0].id },
-    { name: "title", label: "标题", maxLength: 120 },
-    { name: "body", label: "正文", maxLength: 4000 }
-  ], ({ boardId, title, body }) => {
+  const fields = original ? [] : [{ name: "boardId", label: "画板", options, value: selection?.board?.id || boards[0].id }];
+  const editor = await makeCanvasCommentField(original);
+  fields.push({ name: "title", label: "标题", maxLength: 120, value: original?.title }, { create: editor });
+  openForm(original ? "编辑批注" : "新增批注", fields, ({ boardId, title, body, format }) => {
     if (!title.trim() || !body.trim()) throw new Error("请输入批注标题和正文");
-    const note = { id: crypto.randomUUID(), boardId, title: title.trim(), body: body.trim() };
-    comments.push(note);
+    if (body.length > 24000) throw new Error("批注正文过长");
+    if (original && title.trim() === original.title && body === original.body && format === (original.format || "markdown")) return;
+    const note = { id: original?.id || crypto.randomUUID(), boardId: current?.board.id || boardId, title: title.trim(), body, format };
+    const existing = comments.findIndex(item => item.id === note.id);
+    recordUndoStep();
+    if (existing < 0) comments.push(note);
+    else comments[existing] = note;
     build();
     const card = [...blocks.values()].find(block => block.note === note);
     select(card);
-    card.node.focus();
+    card.node.focus({ preventScroll: true });
     markDirty();
-  }, "新增");
+  }, original ? "保存" : "新增").classList.add("canvas-comment-dialog");
 }
 
 function addLink() {
@@ -530,6 +632,7 @@ function addLink() {
   ], ({ from, to }) => {
     if (from === to) throw new Error("请选择两个不同的画板");
     const link = { id: crypto.randomUUID(), from, to, fromX: 1, fromY: .5, toX: 0, toY: .5 };
+    recordUndoStep();
     links.push(link);
     markDirty();
     select({ type: "link", link });
@@ -552,6 +655,18 @@ async function convertImage(file) {
   }
 }
 
+document.addEventListener("keydown", event => {
+  if (!edit || event.target.closest("input,textarea,select,[contenteditable=true],dialog[open]")) return;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && !event.shiftKey) {
+    event.preventDefault();
+    undoLastStep();
+    return;
+  }
+  const vectors={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if (vectors[event.key] && selectedBlocks.size) { event.preventDefault(); moveSelectedBlocks(vectors[event.key][0]*10,vectors[event.key][1]*10); }
+  else if (["Delete","Backspace"].includes(event.key) && selectedBlocks.size) { event.preventDefault(); removeSelection(); }
+  else if (event.key==="Escape" && selectedBlocks.size) { select(); }
+});
 const filePicker = element("input");
 filePicker.type = "file";
 filePicker.accept = "image/*";
@@ -562,6 +677,7 @@ filePicker.addEventListener("change", async () => {
   try {
     const picture = await convertImage(file);
     const board = { id: crypto.randomUUID(), title: file.name.replace(/\.[^.]+$/, "") || "新画板", scope: "", ...picture };
+    recordUndoStep();
     boards.push(board);
     markDirty();
     build();
@@ -620,6 +736,12 @@ function bindDraftNavigation() {
 }
 
 document.getElementById("version-title").textContent = workbench.title;
+const shortcutsButton = document.getElementById("canvas-shortcuts-open");
+if (shortcutsButton) {
+  shortcutsButton.hidden = !edit;
+  shortcutsButton.addEventListener("click", () => document.getElementById("canvas-shortcuts-dialog").showModal());
+  document.getElementById("canvas-shortcuts-close")?.addEventListener("click", () => document.getElementById("canvas-shortcuts-dialog").close());
+}
 document.getElementById("zoom-out").addEventListener("click", () => setZoom(zoom / 1.2));
 document.getElementById("zoom-in").addEventListener("click", () => setZoom(zoom * 1.2));
 document.getElementById("zoom-fit").addEventListener("click", () => {

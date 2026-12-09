@@ -41,6 +41,9 @@ jobs:
       - name: 检查旧版 HTML 保存与离线审阅
         run: node prototype-annotation-workbench/scripts/qa-legacy-version.mjs
 
+      - name: 检查画布编辑与草稿发布
+        run: node prototype-annotation-workbench/scripts/qa-canvas-edit.mjs
+
       - name: 检查第三方许可保留逻辑
         shell: bash
         run: |

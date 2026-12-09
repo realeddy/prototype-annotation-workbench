@@ -5,6 +5,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
+import { createRequire } from "node:module";
 import { attributeValuesOnMarkedElements } from "./annotation-quality.mjs";
 import { UI_START, refreshWebAnnotationFramework, webHostHtml } from "./web-annotation-framework.mjs";
 
@@ -17,7 +18,7 @@ const noteId = "prototypeAnnotationData";
 const navPattern = /<!-- version-workbench:start -->[\s\S]*?<!-- version-workbench:end -->\r?\n?/g;
 const versionPattern = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
 const maximumBytes = 80 * 1024 * 1024;
-const serverRevision = "web-framework-bundle-v1";
+const serverRevision = "canvas-editing-v2";
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -65,11 +66,37 @@ function readVersion(root, version) {
   };
 }
 
+const require = createRequire(import.meta.url);
+const canvasPlainTags = /^(?:p|div|br|b|strong|i|em|s|strike|del|u|table|thead|tbody|tfoot|tr|td|th|ul|ol|li|blockquote|code|pre|h[1-6]|hr)$/;
+function validCanvasRichText(html) {
+  const remaining = html.replace(/<[^<>]*>/g, tag => {
+    const element = tag.match(/^<\/?([a-z0-9]+)>$/)?.[1];
+    if (element && (canvasPlainTags.test(element) || /^(a|font)$/.test(element))) return "";
+    if (/^<font(?: color="#[\da-f]{6}")?(?: size="[1-7]")?>$/i.test(tag)) return "";
+    if (/^<a(?: href="https?:\/\/[^"<>\x00-\x20]+")?(?: target="_blank" rel="noopener noreferrer")?>$/i.test(tag)) return "";
+    return tag;
+  });
+  return !remaining.includes("<");
+}
+
+function validateCanvasComments(comments, origin, annotations) {
+  const stored = new Map((origin.comments || []).map(({ id, body, format }) => [id, { body, format }]));
+  const notes = new Map(annotations.map(({ id, content, format }) => [id, { body: content, format }]));
+  for (const { id, body, format = "markdown" } of comments) {
+    if ([stored.get(id), notes.get(id)].some(old => old?.body === body && (old.format || "markdown") === format)) continue;
+    const markup = format === "html"
+      ? body
+      : require(path.join(assets, "web-annotation", "marked.umd.js")).parse(body, { gfm: true, breaks: true });
+    requireValue(validCanvasRichText(markup), "批注包含不支持的 HTML 格式");
+  }
+}
+
 function makeCanvas(input, annotations) {
   requireValue(Array.isArray(input?.boards) && Array.isArray(input?.links), "画布必须包含画板和导线");
   const ids = new Set();
   const boards = input.boards.map(board => {
-    const { id, scope, title, image, width, height, x, y } = board;
+    const { id, scope, title, image, width, height, x, y, imageScale } = board;
+    requireValue(imageScale === undefined || (Number.isFinite(imageScale) && imageScale > 0), "图片缩放比例无效");
     requireValue(typeof id === "string" && id && !ids.has(id), "画板 ID 不能为空或重复");
     requireValue(typeof title === "string" && title.trim(), "请输入画板标题");
     requireValue(typeof image === "string" && /^data:image\/webp;base64,[A-Za-z0-9+/]+=*$/.test(image), "画板图片必须为内嵌 WebP");
@@ -80,7 +107,7 @@ function makeCanvas(input, annotations) {
     ids.add(id);
     const sourceRoute = Array.isArray(board.sourceRoute) && board.sourceRoute.every(step => typeof step === "string" && step)
       ? board.sourceRoute : undefined;
-    return { id, scope: typeof scope === "string" ? scope : "", title: title.trim(), image, width, height, x, y, sourceRoute };
+    return { id, scope: typeof scope === "string" ? scope : "", title: title.trim(), image, width, height, x, y, sourceRoute, imageScale };
   });
   const linkIds = new Set();
   const links = input.links.map(link => {
@@ -98,10 +125,13 @@ function makeCanvas(input, annotations) {
     page: page || annotationPage(route)
   }));
   const cardPositions = Object.fromEntries(Object.entries(input.cardPositions || {}).filter(([, point]) =>
-    point && Number.isFinite(point.x) && Number.isFinite(point.y)));
-  const comments = (input.comments || []).filter(comment => ids.has(comment.boardId)).map(({ id, boardId, title, body }) => {
+    point && Number.isFinite(point.x) && Number.isFinite(point.y)).map(([key, { x, y, width }]) => [key, {
+    x, y, width: Number.isFinite(width) ? Math.max(180, Math.min(width, 1200)) : undefined
+  }]));
+  const comments = (input.comments || []).filter(comment => ids.has(comment.boardId)).map(({ id, boardId, title, body, format }) => {
     requireValue(typeof id === "string" && id && typeof title === "string" && title.trim() && typeof body === "string", "画布批注格式无效");
-    return { id, boardId, title: title.trim(), body };
+    requireValue(format === undefined || format === "markdown" || format === "html", "批注正文格式无效");
+    return { id, boardId, title: title.trim(), body, format };
   });
   requireValue(new Set(comments.map(comment => comment.id)).size === comments.length, "画布批注 ID 重复");
   const noteIds = new Set(notes.map(note => note.id));
@@ -111,7 +141,7 @@ function makeCanvas(input, annotations) {
   for (const board of boards) {
     if (board.scope && !board.sourceRoute) board.sourceRoute = boardRoute(canvas, board);
   }
-  canvas.boardPages = Object.fromEntries(boards.map(board => [board.id, annotationPage(boardRoute(canvas, board))]).filter(([, page]) => page));
+  canvas.boardPages = Object.fromEntries(boards.map(board => [board.id, board.scope.startsWith("page:") ? board.scope : annotationPage(boardRoute(canvas, board))]).filter(([, page]) => page));
   return canvas;
 }
 
@@ -135,14 +165,17 @@ function scopeRoute(scope) {
   return `[data-proto-route=${JSON.stringify(scope)}]`;
 }
 
-function linkedNotes(canvas) {
+function linkedNotes(canvas, existingNotes = []) {
+  const originals = new Map(existingNotes.map(note => [note.id, note]));
   const boards = new Map(canvas.boards.map(board => [board.id, board]));
   return (canvas.comments || []).flatMap(comment => {
     const board = boards.get(comment.boardId);
     if (!board?.scope) return [];
-    const { id, title, body } = comment;
+    const { id, title, body, format = "markdown" } = comment;
+    const original = originals.get(id);
+    if (original) return [{ ...original, title, content: body, format }];
     const note = {
-      id, title, content: body, format: "markdown", scope: board.scope,
+      id, title, content: body, format, scope: board.scope,
       target: `[data-proto-scope=${JSON.stringify(board.scope)}]`, x: .02, y: .04
     };
     const route = boardRoute(canvas, board);
@@ -182,10 +215,14 @@ function writeCanvasDraft(root, current, action) {
     const original = origins.get(board.id);
     return {
       ...board, scope: original?.scope || "",
-      sourceRoute: original?.scope ? boardRoute(origin, original) : undefined
+      sourceRoute: original?.sourceRoute || (original?.scope ? boardRoute(origin, original) : undefined)
     };
   });
-  const canvas = makeCanvas({ ...action.canvas, boards }, payload(current.demo, noteId));
+  const session = getReview(root, current, previous);
+  const canvas = makeCanvas({ ...action.canvas, boards }, {
+    annotations: session.workingAnnotations, scopes: session.workingScopes
+  });
+  validateCanvasComments(canvas.comments, origin, session.workingAnnotations);
   const updatedAt = randomUUID();
   writeDraftFile(file, { canvas, updatedAt, base: canvasBase(current.canvas) });
   return updatedAt;
@@ -241,7 +278,8 @@ function putAtEnd(html, tag, text) {
 }
 
 function renderDemo(source, entry, token) {
-  const html = source.replace(navPattern, "").replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
+  const html = source.replace(navPattern, "")
+    .replace(/<title\b[^>]*>[\s\S]*?<\/title>/i, () => `<title>${escape(entry.title)} · 演示</title>`);
   const mountNav = `<script>
 (() => {
   const nav = document.querySelector(".version-tabs--demo");
@@ -260,7 +298,8 @@ function renderDemo(source, entry, token) {
 
 function render(page, data, entry, token) {
   const css = read(path.join(templates, "workbench.css"));
-  const js = ["common.js", `${page}.js`].map(file => read(path.join(templates, file))).join("\n").replace(/<\/script/gi, "<\\/script");
+  const includes = page === "canvas" ? ["common.js", "canvas-content.js", "canvas.js"] : ["common.js", "index.js"];
+  const js = includes.map(file => read(path.join(templates, file))).join("\n").replace(/<\/script/gi, "<\\/script");
   const viewData = entry ? { ...data, title: entry.title, version: entry.version } : {
     versions: data.versions.map(item => token ? {
       ...item, demo: `/edit/${token}/${item.version}/demo?protoWeb-mode=edit`, canvas: item.canvas && `/edit/${token}/${item.version}/canvas`
@@ -401,24 +440,138 @@ function mergeSession(demo, session) {
   return demo.replace(scriptPattern(noteId), (match, open, contents, close) => open + json(data) + close);
 }
 
+const canvasFields = [
+  {
+    read: note => note.title,
+    restore: note => ({ title: note.title }),
+    apply: note => ({ title: note.title })
+  },
+  {
+    read: note => [note.content, note.format || "markdown"],
+    restore: note => ({
+      content: note.content, format: note.format,
+      _contentPolicy: note._contentPolicy, _aiContent: note._aiContent, _aiFormat: note._aiFormat
+    }),
+    apply: note => ({
+      content: note.content, format: note.format || "markdown",
+      _contentPolicy: "direct", _aiContent: undefined, _aiFormat: undefined
+    })
+  }
+];
+
+function setSessionAnnotation(session, id, value) {
+  const original = session.baseAnnotations.find(note => note.id === id);
+  const index = session.workingAnnotations.findIndex(note => note.id === id);
+  session.operations = session.operations.filter(operation => operation.entityType !== "annotation" || operation.id !== id);
+  if (!value || (!original && value._editState === "deleted")) {
+    if (!original) {
+      if (index >= 0) session.workingAnnotations.splice(index, 1);
+      return;
+    }
+    value = { ...original, _editState: "deleted" };
+  }
+  const { _editState, _aiContent, _aiFormat, _route, _contentPolicy = "direct", ...data } = value;
+  const note = Object.fromEntries(Object.entries(data).filter(([, item]) => item !== undefined));
+  let state = "original";
+  if (_editState === "deleted") {
+    state = "deleted";
+    session.operations.push({ entityType: "annotation", action: "delete", id });
+  } else if (!original || !isDeepStrictEqual(note, original) || _contentPolicy !== "direct") {
+    state = original ? "modified" : "added";
+    session.operations.push({ entityType: "annotation", action: original ? "update" : "add", id, value: note, contentPolicy: _contentPolicy });
+  }
+  const updated = { ...value, _editState: state, _contentPolicy };
+  if (index >= 0) session.workingAnnotations[index] = updated;
+  else session.workingAnnotations.push(updated);
+}
+
 function synchronizeCanvasNotes(session, canvas) {
-  const projected = canvas ? linkedNotes(canvas) : [];
-  const previous = new Set(session.canvasNoteIds || []);
-  const current = new Set(projected.map(note => note.id));
-  const known = new Set(session.workingAnnotations.map(note => note.id));
-  const removed = new Set([...previous].filter(id => !current.has(id)));
-  const added = projected.filter(note => !previous.has(note.id) && !known.has(note.id));
-  if (removed.size) {
-    session.workingAnnotations = session.workingAnnotations.filter(note => !removed.has(note.id));
-    session.operations = session.operations.filter(operation => operation.entityType !== "annotation" || !removed.has(operation.id));
+  const base = new Map(session.baseAnnotations.map(note => [note.id, note]));
+  const working = new Map(session.workingAnnotations.map(note => [note.id, note]));
+  // Track only the fields written by the canvas so undo can preserve edits made in the demo.
+  const previous = new Map(Object.entries(session.canvasNoteChanges || {}));
+  const projected = new Map((canvas ? linkedNotes(canvas, session.baseAnnotations) : []).map(note => [note.id, note]));
+  if (!session.canvasNoteChanges) {
+    for (const id of session.canvasNoteIds || []) {
+      if (working.has(id)) {
+        previous.set(id, { source: projected.get(id) || working.get(id), created: !base.has(id), restore: canvasFields.map(field =>
+          base.has(id) ? field.restore(base.get(id)) : null) });
+      }
+    }
   }
-  for (const note of added) {
-    session.workingAnnotations.push({ ...note, _editState: "added", _contentPolicy: "direct" });
-    session.operations.push({ entityType: "annotation", action: "add", id: note.id, value: note, contentPolicy: "direct" });
+  const next = new Map();
+  let changed = previous.size !== projected.size;
+  for (const [id, source] of projected) {
+    const prior = previous.get(id);
+    const existing = working.get(id);
+    const original = base.get(id);
+    const restore = prior?.restore.slice() || canvasFields.map(() => null);
+    const edits = {};
+    const previousSource = prior?.source || original;
+    for (const [index, field] of canvasFields.entries()) {
+      if (previousSource && isDeepStrictEqual(field.read(source), field.read(previousSource))) continue;
+      changed = true;
+      if (!existing || existing._editState === "deleted") continue;
+      if (!prior || !restore[index] || !isDeepStrictEqual(field.restore(existing), field.apply(prior.source))) {
+        restore[index] = field.restore(existing);
+      }
+      Object.assign(edits, field.apply(source));
+    }
+    if (existing && Object.keys(edits).length) setSessionAnnotation(session, id, { ...existing, ...edits });
+    else if (!prior && !existing) setSessionAnnotation(session, id, source);
+    next.set(id, { source, restore, created: prior?.created ?? (!existing && !original) });
   }
-  session.canvasNoteIds = [...current];
-  if (added.length || removed.size) session.updatedAt = new Date().toISOString();
-  return added.length > 0 || removed.size > 0;
+  for (const [id, prior] of previous) {
+    if (projected.has(id)) continue;
+    changed = true;
+    const existing = working.get(id);
+    if (existing?._editState === "deleted" || !existing) continue;
+    if (prior.created) {
+      setSessionAnnotation(session, id, null);
+      continue;
+    }
+    const edits = {};
+    for (const [index, field] of canvasFields.entries()) {
+      if (prior.restore[index] && isDeepStrictEqual(field.restore(existing), field.apply(prior.source))) {
+        Object.assign(edits, field.restore(prior.restore[index]));
+      }
+    }
+    if (Object.keys(edits).length) setSessionAnnotation(session, id, { ...existing, ...edits });
+  }
+  session.canvasNoteIds = [...projected.keys()];
+  session.canvasNoteChanges = Object.fromEntries(next);
+  if (changed) session.updatedAt = new Date().toISOString();
+  return changed;
+}
+
+function mergeConcurrentCanvasNotes(incoming, session) {
+  // The editor can save a session opened before the latest canvas autosave.
+  const previous = new Map(Object.entries(incoming.canvasNoteChanges || {}));
+  const latest = new Map(Object.entries(session.canvasNoteChanges || {}));
+  for (const id of new Set([...previous.keys(), ...latest.keys()])) {
+    const before = previous.get(id);
+    const after = latest.get(id);
+    if (isDeepStrictEqual(before?.source, after?.source)) continue;
+    const draftNote = incoming.workingAnnotations.find(note => note.id === id);
+    const currentNote = session.workingAnnotations.find(note => note.id === id);
+    const original = session.baseAnnotations.find(note => note.id === id);
+    if (!after && !original) {
+      setSessionAnnotation(incoming, id, null);
+    } else if (!original && !before && !draftNote && currentNote) {
+      setSessionAnnotation(incoming, id, currentNote);
+    } else if (draftNote && currentNote && draftNote._editState !== "deleted") {
+      const restored = { ...draftNote };
+      for (const [index, field] of canvasFields.entries()) {
+        const baseline = before ? field.apply(before.source) : after?.restore[index] || (original && field.restore(original));
+        if (baseline && isDeepStrictEqual(field.restore(draftNote), field.restore(baseline))) {
+          Object.assign(restored, field.restore(currentNote));
+        }
+      }
+      setSessionAnnotation(incoming, id, restored);
+    }
+  }
+  incoming.canvasNoteIds = session.canvasNoteIds;
+  incoming.canvasNoteChanges = session.canvasNoteChanges;
 }
 
 function getReview(root, current, draft = readCanvasDraft(root, current)) {
@@ -575,6 +728,9 @@ async function serve(root, options) {
         if (route === "index") {
           return send(response, 200, render("index", readIndex(root), null, token), htmlMime);
         }
+        if (route === "canvas-marked.js") {
+          return send(response, 200, read(path.join(assets, "web-annotation", "marked.umd.js")), "text/javascript; charset=utf-8");
+        }
         if (route === "editor.css" || route === "editor.js") {
           return send(response, 200, read(path.join(assets, "annotation-editor", `prototype-annotation-${route}`)), route.endsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8");
         }
@@ -588,9 +744,13 @@ async function serve(root, options) {
           const canvas = makeCanvas(draft?.canvas || current.canvas, {
             annotations: session.workingAnnotations, scopes: session.workingScopes
           });
-          const liveIds = new Set(canvas.notes.map(note => note.id));
+          const liveNotes = new Map(canvas.notes.map(note => [note.id, note]));
           const projectedIds = new Set(session.canvasNoteIds);
-          canvas.comments = canvas.comments.filter(note => !projectedIds.has(note.id) || liveIds.has(note.id));
+          canvas.comments = canvas.comments.flatMap(comment => {
+            if (!projectedIds.has(comment.id)) return [comment];
+            const note = liveNotes.get(comment.id);
+            return note ? [{ ...comment, title: note.title, body: note.body, format: note.format }] : [];
+          });
           return send(response, 200, render("canvas", canvas,
             { ...current.entry, updatedAt: draft?.updatedAt || current.entry.updatedAt }, token), htmlMime);
         }
@@ -608,18 +768,7 @@ async function serve(root, options) {
         if (endpoint === "session" && method === "PUT") {
           requireValue(incoming.sessionId === session.sessionId && incoming.baseHtmlHash === session.baseHtmlHash, "编辑会话已过期");
           requireValue(["workingAnnotations", "workingGlobalSections", "operations"].every(field => Array.isArray(incoming[field])), "标注草稿无效");
-          const known = new Set(incoming.canvasNoteIds || []);
-          for (const id of session.canvasNoteIds || []) {
-            if (known.has(id)) continue;
-            const note = session.workingAnnotations.find(item => item.id === id);
-            if (note) incoming.workingAnnotations.push(note);
-            incoming.operations.push(...session.operations.filter(operation => operation.entityType === "annotation" && operation.id === id));
-          }
-          const linked = new Set(session.canvasNoteIds || []);
-          incoming.workingAnnotations = incoming.workingAnnotations.filter(note => !known.has(note.id) || linked.has(note.id));
-          incoming.operations = incoming.operations.filter(operation =>
-            operation.entityType !== "annotation" || !known.has(operation.id) || linked.has(operation.id));
-          incoming.canvasNoteIds = session.canvasNoteIds;
+          mergeConcurrentCanvasNotes(incoming, session);
           incoming.updatedAt = new Date().toISOString();
           writeDraftFile(reviewPath(root, command), incoming);
           return send(response, 200, { status: "saved", sessionId: incoming.sessionId, updatedAt: incoming.updatedAt, operationCount: incoming.operations.length });

@@ -47,10 +47,14 @@ function openForm(title, fields, submit, submitLabel = "保存") {
   const dialog = element("dialog", "workbench-dialog");
   const form = element("form");
   const heading = element("h2", "", title);
-  heading.id = "workbench-dialog-title";
+  heading.id = "workbench-dialog-" + crypto.randomUUID();
   dialog.setAttribute("aria-labelledby", heading.id);
   form.append(heading);
   for (const field of fields) {
+    if (field.create) {
+      form.append(field.create(form));
+      continue;
+    }
     const label = element("label", "", field.label);
     const input = field.options ? element("select") : element("input");
     input.name = field.name;
@@ -98,4 +102,5 @@ function openForm(title, fields, submit, submitLabel = "保存") {
   });
   document.body.append(dialog);
   dialog.showModal();
+  return dialog;
 }
