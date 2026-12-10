@@ -247,6 +247,9 @@ async function verifyEdits(browser, url) {
   page.on("pageerror", error => errors.push(error.message));
   try {
     const published = await snapshotFiles();
+    const demoResponse = await page.request.get(url.replace(/\/canvas$/, "/demo?protoWeb-mode=edit"));
+    assert.equal(demoResponse.status(), 200);
+    assert.doesNotMatch(await demoResponse.text(), /version-apply-notes|应用到版本/, "演示编辑页不应提供页面内发布按钮");
     await openCanvas(page, url);
     assert.equal(await page.getByRole("button", { name: "应用到版本" }).count(), 0);
     await page.getByRole("button", { name: "快捷键" }).click();

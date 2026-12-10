@@ -662,33 +662,7 @@ function editorPage(demo, entry, token) {
   const restored = renderDemo(demo.includes(UI_START) ? refreshWebAnnotationFramework(demo) : demo, entry, token);
   const styles = `<link rel="stylesheet" href="/edit/${token}/editor.css">`;
   const scripts = `<script>window.__PROTOTYPE_ANNOTATION_EDITOR_CONFIG__=${json(config)}</script><script defer src="/edit/${token}/editor.js"></script>`;
-  const actions = `<div id="version-apply-actions" hidden><button type="button" class="proto-editor-button primary" id="version-apply-notes">应用到版本</button><output id="version-apply-status" role="status"></output></div><script>
-const versionActions = document.getElementById("version-apply-actions");
-const attachVersionActions = () => {
-  const panel = document.querySelector(".proto-editor-note-tools");
-  if (!panel) return;
-  panel.prepend(versionActions);
-  versionActions.hidden = false;
-  versionPanelObserver.disconnect();
-};
-const versionPanelObserver = new MutationObserver(attachVersionActions);
-versionPanelObserver.observe(document.body,{subtree:true,childList:true});
-attachVersionActions();
-document.getElementById("version-apply-notes").onclick=async event=>{
- const button=event.currentTarget;
- const status=document.getElementById("version-apply-status");
- button.disabled=true;
- try {
-   const editor=window.__protoEditorEditor;
-   if (editor?.save) await editor.save();
-   const response=await fetch(${json(`/api/${token}`)},{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"apply",version:${json(entry.version)}})});
-   const result=await response.json();
-   if(!response.ok) throw Error(result.error);
-   location.reload();
- } catch(error){status.textContent=error.message;button.disabled=false;}
-};
-</script>`;
-  return putAtEnd(putAtEnd(restored, "head", styles), "body", scripts + actions);
+  return putAtEnd(putAtEnd(restored, "head", styles), "body", scripts);
 }
 
 async function serve(root, options) {

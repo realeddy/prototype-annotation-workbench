@@ -98,6 +98,7 @@ const mobileRuntimeSource = fs.readFileSync(path.join(skillDir, "assets/mobile-a
 const sharedEditorSource = fs.readFileSync(path.join(skillDir, "assets/annotation-editor/prototype-annotation-editor.js"), "utf8");
 const sharedEditorStyles = fs.readFileSync(path.join(skillDir, "assets/annotation-editor/prototype-annotation-editor.css"), "utf8");
 const reviewServerSource = fs.readFileSync(path.join(skillDir, "scripts/prototype-annotation-review.mjs"), "utf8");
+const versionWorkbenchSource = fs.readFileSync(path.join(skillDir, "scripts/version-workbench.mjs"), "utf8");
 const skillSource = fs.readFileSync(path.join(skillDir, "SKILL.md"), "utf8");
 const editingGuideSource = fs.readFileSync(path.join(skillDir, "references/annotation-editing-guide.md"), "utf8");
 const webGuideSource = fs.readFileSync(path.join(skillDir, "references/web-annotation-guide.md"), "utf8");
@@ -125,6 +126,11 @@ checks.push({
   passed: reviewServerSource.includes("const skillDirectory = path.dirname(scriptDirectory)")
     && reviewServerSource.includes('path.join(skillDirectory, "assets", "annotation-editor")')
     && reviewServerSource.includes('path.join(skillDirectory, "scripts", injectorName)')
+});
+checks.push({
+  label: "版本演示编辑页不提供页面内发布按钮",
+  passed: !versionWorkbenchSource.includes('id="version-apply-notes"')
+    && !versionWorkbenchSource.includes("应用到版本")
 });
 checks.push({
   label: "日常流程不包含 Skill 回归命令",
