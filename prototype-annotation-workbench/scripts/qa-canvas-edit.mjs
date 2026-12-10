@@ -144,6 +144,22 @@ async function verifyBoardLayout(page) {
   assert.ok(Math.abs((dimensions.h - 2) - (dimensions.w - 2) * 1800 / 860) < 2, "抽屉画板图片应保持宽高比");
 }
 
+async function overlapBoards(page) {
+  const dashboard = board(page, "dashboard");
+  const customers = board(page, "customers");
+  const dashboardBox = await box(dashboard);
+  const customersBox = await box(customers);
+  await dashboard.locator("h2").click();
+  await drag(page, dashboard.locator("h2"), customersBox.x - dashboardBox.x, customersBox.y - dashboardBox.y);
+  const overlapping = await box(dashboard);
+  assert.deepEqual(
+    { x: overlapping.x, y: overlapping.y },
+    { x: customersBox.x, y: customersBox.y },
+    "手动拖动的画板应允许重叠"
+  );
+  return { dashboard: overlapping, customers: customersBox };
+}
+
 async function verifyMixedSelection(page) {
   const dashboard = board(page, "dashboard");
   const card = note(page, noteId);
@@ -242,10 +258,13 @@ async function verifyEdits(browser, url) {
     const cards = await verifyCardLayout(page);
     await verifyMixedSelection(page);
     await editExistingNote(page);
+    const boards = await overlapBoards(page);
     await assertDraftSaved(page);
     assert.deepEqual(await snapshotFiles(), published, "浏览器自动保存应仅写入草稿");
 
     await openCanvas(page, url);
+    assert.deepEqual(await box(board(page, "dashboard")), boards.dashboard, "草稿重载后应保留重叠画板坐标");
+    assert.deepEqual(await box(board(page, "customers")), boards.customers);
     const card = note(page, noteId);
     assert.equal((await box(card)).w, cards.first.w);
     assert.deepEqual(await box(note(page, "sales-revenue-basis")), cards.second);
@@ -261,23 +280,28 @@ async function verifyEdits(browser, url) {
 
     // A newly loaded editor must accept another draft after publishing the previous one.
     await openCanvas(page, url);
+    assert.deepEqual(await box(board(page, "dashboard")), boards.dashboard, "正式发布后应保留重叠画板坐标");
+    assert.deepEqual(await box(board(page, "customers")), boards.customers);
     await verifyRichNote(card);
     await card.locator("strong").click();
     await page.keyboard.press("ArrowDown");
     await assertDraftSaved(page);
     assert.deepEqual(await snapshotFiles(), files);
     assert.deepEqual(errors, []);
+    return boards;
   } finally {
     await page.close();
   }
 }
 
-async function verifyOffline(browser) {
+async function verifyOffline(browser, boards) {
   const context = await browser.newContext({ offline: true, viewport: { width: 1440, height: 900 } });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(7000);
     await openCanvas(page, pathToFileURL(canvasPath).href);
+    assert.deepEqual(await box(board(page, "dashboard")), boards.dashboard, "离线重开后应保留重叠画板坐标");
+    assert.deepEqual(await box(board(page, "customers")), boards.customers);
     await verifyRichNote(note(page, noteId));
     assert.equal(await page.getByRole("button", { name: "快捷键" }).count(), 0);
     await page.getByRole("link", { name: "演示", exact: true }).click();
@@ -311,8 +335,8 @@ try {
     const url = await waitForServer(server);
     const browser = await chromium.launch({ executablePath: process.env.PROTO_TEST_BROWSER || undefined });
     try {
-      await verifyEdits(browser, url);
-      await verifyOffline(browser);
+      const boards = await verifyEdits(browser, url);
+      await verifyOffline(browser, boards);
     } finally {
       await browser.close();
     }
